@@ -34,6 +34,7 @@ const renderView = (props: Props = {}) => {
   render(
     <PlaylistView
       allTracks={library}
+      favoriteIds={[]}
       themeColor="#000"
       currentTrack={null}
       configDoubleClickToPlay
@@ -63,6 +64,18 @@ beforeEach(() => {
 });
 
 describe("the automatic playlists", () => {
+  it("plays available favorites in saved order using their current paths", async () => {
+    const moved = { ...three, path: "D:\\Elsewhere\\three.mp3" };
+    const { user, onPlayTrack } = renderView({
+      allTracks: [one, two, moved],
+      favoriteIds: [three.hash!, "offline", one.hash!],
+      selectedPlaylistId: "__favorites__",
+    });
+    expect(titles()).toEqual(["Three", "One"]);
+    await user.dblClick(screen.getByText("Three"));
+    expect(onPlayTrack).toHaveBeenCalledWith(moved, [moved, one]);
+  });
+
   it("Recently Played lists each song once, newest first", async () => {
     installApi({
       getRecentPlays: async () => [

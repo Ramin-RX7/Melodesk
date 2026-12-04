@@ -3,6 +3,7 @@ import { BrowserWindow, ipcMain, Menu, MenuItemConstructorOptions } from "electr
 import { ContextMenuAction, FileItem, GroupContextMenuAction } from "../../renderer/types";
 import { artistsOf } from "../../utils/metadata";
 import { getAllPlaylists } from "./playlistHandlers";
+import { getFavorites, getFavoriteSongId } from "../services/favoritesService";
 
 export function registerMenuHandlers() {
   ipcMain.handle("show-group-context-menu", (event, _groupName: string) => {
@@ -64,6 +65,15 @@ export function registerMenuHandlers() {
           enabled: !!song?.metadata?.album,
         },
       ];
+
+      const songId = getFavoriteSongId(song?.path);
+      if (songId) {
+        const favorited = getFavorites().includes(songId);
+        template.splice(1, 0, {
+          label: favorited ? "Remove from Favorites" : "Add to Favorites",
+          click: () => handleAction({ type: "set-favorite", favorited: !favorited }),
+        });
+      }
 
       // Songs without an artist tag lead to the "Unknown Artist" page.
       const artists = song ? artistsOf(song) : [];

@@ -22,6 +22,43 @@ const playAlpha = async (user: Awaited<ReturnType<typeof renderApp>>["user"]) =>
 };
 
 describe("when the library changes", () => {
+  it("adds a favorite from the playback bar and removes it from the open playlist using the song menu", async () => {
+    const { user, api, audio } = await renderApp({ library });
+    await playAlpha(user);
+    const add = playbackBar().getByRole("button", { name: "Add to Favorites" });
+    await waitFor(() => expect(add).toBeEnabled());
+
+    await user.click(add);
+    expect(
+      await screen.findByText("Favorites couldn't be updated. Try again."),
+    ).toBeInTheDocument();
+    expect(add).toHaveAttribute("aria-pressed", "false");
+
+    api.setFavorite.mockImplementation(async (_path, favorited) => {
+      api.emit.favoritesChanged(favorited ? [alpha.hash!] : []);
+      return true;
+    });
+    await user.click(add);
+    expect(api.setFavorite).toHaveBeenLastCalledWith(alpha.path, true);
+    expect(playbackBar().getByRole("button", { name: "Remove from Favorites" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(within(screen.getByRole("navigation")).getByText("Playlists"));
+    await user.click(await screen.findByText("Favorites"));
+    const playlist = within(screen.getByRole("main"));
+    expect(await playlist.findByText("Alpha")).toBeInTheDocument();
+
+    api.showSongContextMenu.mockResolvedValue({ type: "set-favorite", favorited: false });
+    const src = audio.getAttribute("src");
+    fireEvent.contextMenu(playlist.getByText("Alpha"));
+    await waitFor(() => expect(api.setFavorite).toHaveBeenLastCalledWith(alpha.path, false));
+    expect(playlist.queryByText("Alpha")).toBeNull();
+    expect(playbackBar().getByRole("button", { name: "Add to Favorites" })).toBeEnabled();
+    expect(audio.getAttribute("src")).toBe(src);
+  });
+
   it("the playing song shows its new tags", async () => {
     const { user, api } = await renderApp({ library });
     await playAlpha(user);

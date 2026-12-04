@@ -26,6 +26,7 @@ import { useToasts } from "../hooks/useToasts";
 import { usePlaybackPositionSaver } from "../hooks/usePlaybackPosition";
 import { Toasts } from "./components/Toasts/Toasts";
 import { useConfirm } from "../hooks/useConfirm";
+import { useFavorites } from "../hooks/useFavorites";
 import { ConfirmDialog } from "./components/ConfirmDialog/ConfirmDialog";
 import { colors, buildRootCss, DEFAULT_PALETTE, DEFAULT_THEME_COLOR } from "./theme/colors";
 import { applyPalette } from "./theme/applyTheme";
@@ -76,6 +77,11 @@ export default function App() {
   const [openLyricsOnDetails, setOpenLyricsOnDetails] = useState(false);
   const [isMini, setIsMini] = useState(false);
   const { toasts, showToast, dismissToast } = useToasts();
+  const { favoriteIds, setFavorite } = useFavorites(showToast);
+  const currentLibrarySong =
+    currentTrack && allTracks.find((track) => track.path === currentTrack.path);
+  const favoriteId = currentLibrarySong?.hash;
+  const isFavorite = !!(favoriteId && favoriteIds?.includes(favoriteId));
   const { question, answer: answerQuestion, confirm } = useConfirm();
   // Song whose position the saved session holds (see the session-save effect).
   const sessionTrackPathRef = useRef<string | null>(null);
@@ -583,6 +589,8 @@ export default function App() {
       setView("details");
     } else if (action.type === "add-to-playlist") {
       await window.api.addSongsToPlaylist(action.playlistId, [song.path]);
+    } else if (action.type === "set-favorite") {
+      await setFavorite(song.path, action.favorited);
     }
   };
 
@@ -757,6 +765,7 @@ export default function App() {
                 return (
                   <PlaylistView
                     allTracks={allTracks}
+                    favoriteIds={favoriteIds}
                     themeColor={themeColor}
                     onPlayTrack={playTrack}
                     currentTrack={currentTrack}
@@ -840,6 +849,12 @@ export default function App() {
             isPlaying={isPlaying}
             onTogglePlay={togglePlay}
             currentTrack={currentTrack || undefined}
+            isFavorite={isFavorite}
+            onToggleFavorite={
+              favoriteId && favoriteIds && currentTrack
+                ? () => void setFavorite(currentTrack.path, !isFavorite)
+                : undefined
+            }
             audioRef={audioRef}
             duration={duration}
             onSeek={handleSeek}

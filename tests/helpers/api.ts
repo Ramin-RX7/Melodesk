@@ -23,6 +23,7 @@ type Listeners = {
   confirmRequest: Set<(q: ConfirmRequest) => void>;
   libraryScanStatus: Set<(s: LibraryScanStatus) => void>;
   playlistsChanged: Set<() => void>;
+  favoritesChanged: Set<(ids: string[]) => void>;
   maximizedChanged: Set<(isMaximized: boolean) => void>;
 };
 
@@ -48,6 +49,7 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     confirmRequest: new Set(),
     libraryScanStatus: new Set(),
     playlistsChanged: new Set(),
+    favoritesChanged: new Set(),
     maximizedChanged: new Set(),
   };
   let config: UserConfig = makeConfig();
@@ -114,6 +116,9 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     addSongsToPlaylist: async () => null,
     removePlaylistDuplicates: async () => null,
     onPlaylistsChanged: subscribe(listeners.playlistsChanged),
+    getFavorites: async () => [],
+    setFavorite: async () => false,
+    onFavoritesChanged: subscribe(listeners.favoritesChanged),
     writeMetadata: async () => true,
     getLyricsState: async () => ({ status: "unsupported" }),
     fetchLyrics: async () => ({ status: "no-match" }),
@@ -162,6 +167,7 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     confirmRequest: emit("confirmRequest"),
     libraryScanStatus: emit("libraryScanStatus"),
     playlistsChanged: emit("playlistsChanged"),
+    favoritesChanged: emit("favoritesChanged"),
     maximizedChanged: emit("maximizedChanged"),
     count: (event) => listeners[event].size,
   };

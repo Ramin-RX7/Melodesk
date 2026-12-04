@@ -4,6 +4,7 @@ import path from "path";
 import crypto from "crypto";
 
 import { getCache } from "../services/cacheService";
+import { getFavorites, setFavorite } from "../services/favoritesService";
 import { askUser } from "../services/confirmService";
 import { hashPath } from "../services/hashUtil";
 import { setAside, writeJson } from "../services/jsonStore";
@@ -204,6 +205,17 @@ export function setupPlaylistHandlers() {
   }
   ipcMain.handle("get-playlists", () => {
     return getAllPlaylists();
+  });
+
+  ipcMain.handle("get-favorites", () => getFavorites());
+  ipcMain.handle("set-favorite", (_event, filePath: unknown, favorited: unknown) => {
+    const result = setFavorite(filePath, favorited);
+    if (result === "changed") {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("favorites-changed", getFavorites());
+      }
+    }
+    return result !== "failed";
   });
 
   ipcMain.handle("get-playlist", (_event, id: string) => {

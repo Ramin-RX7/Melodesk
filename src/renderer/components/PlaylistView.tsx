@@ -13,6 +13,7 @@ import {
   IoClose,
   IoTime,
   IoFlame,
+  IoHeart,
   IoCopyOutline,
 } from "react-icons/io5";
 import { colors } from "../theme/colors";
@@ -20,10 +21,32 @@ import { VirtualGrid } from "./VirtualGrid";
 
 const RECENTLY_PLAYED_ID = "__recently_played__";
 const MOST_PLAYED_ID = "__most_played__";
+const FAVORITES_ID = "__favorites__";
 const FIXED_PLAYLIST_LIMIT = 100;
+const builtInPlaylists = [
+  {
+    id: RECENTLY_PLAYED_ID,
+    name: "Recently Played",
+    description: "Your most recently played songs • updates automatically",
+    icon: IoTime,
+  },
+  {
+    id: MOST_PLAYED_ID,
+    name: "Most Played",
+    description: "The songs you play the most • updates automatically",
+    icon: IoFlame,
+  },
+  {
+    id: FAVORITES_ID,
+    name: "Favorites",
+    description: "Songs you’ve added to Favorites",
+    icon: IoHeart,
+  },
+] as const;
 
 interface PlaylistViewProps {
   allTracks: FileItem[];
+  favoriteIds: readonly string[] | undefined;
   themeColor: string;
   onPlayTrack: (track: FileItem, queue: FileItem[]) => void;
   currentTrack: FileItem | null;
@@ -41,6 +64,7 @@ interface PlaylistViewProps {
 
 export function PlaylistView({
   allTracks,
+  favoriteIds,
   themeColor,
   onPlayTrack,
   currentTrack,
@@ -69,8 +93,7 @@ export function PlaylistView({
   // Playlists store paths; looked up once per library update instead of a search per song.
   const pathToTrack = useMemo(() => new Map(allTracks.map((t) => [t.path, t])), [allTracks]);
 
-  // "Recently Played" and "Most Played" are derived, read-only playlists backed
-  // by the play tracker. They are shown alongside real playlists but not editable.
+  // Built-in lists resolve stable song IDs to the tracks currently in the library.
   const fixedPlaylists = useMemo<Playlist[]>(() => {
     const now = new Date().toISOString();
 
@@ -91,25 +114,24 @@ export function PlaylistView({
       .slice(0, FIXED_PLAYLIST_LIMIT)
       .map(([hash]) => hashToTrack.get(hash)!.path);
 
-    return [
-      {
-        id: RECENTLY_PLAYED_ID,
-        name: "Recently Played",
-        songs: recentPaths,
-        isFixed: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: MOST_PLAYED_ID,
-        name: "Most Played",
-        songs: mostPaths,
-        isFixed: true,
-        createdAt: now,
-        updatedAt: now,
-      },
-    ];
-  }, [recentPlays, playCounts, hashToTrack]);
+    const songs = {
+      [RECENTLY_PLAYED_ID]: recentPaths,
+      [MOST_PLAYED_ID]: mostPaths,
+      [FAVORITES_ID]: (favoriteIds ?? []).flatMap((id) => {
+        const track = hashToTrack.get(id);
+        return track ? [track.path] : [];
+      }),
+    };
+    return builtInPlaylists.map(({ id, name, description }) => ({
+      id,
+      name,
+      description,
+      songs: songs[id],
+      isFixed: true,
+      createdAt: now,
+      updatedAt: now,
+    }));
+  }, [recentPlays, playCounts, favoriteIds, hashToTrack]);
 
   const allPlaylists = useMemo(
     () => [...fixedPlaylists, ...playlists],
@@ -314,11 +336,9 @@ export function PlaylistView({
   };
 
   const fixedIcon = (playlist: Playlist): React.ReactNode => {
-    if (playlist.id === RECENTLY_PLAYED_ID)
-      return <IoTime style={{ fontSize: "50px", color: themeColor }} />;
-    if (playlist.id === MOST_PLAYED_ID)
-      return <IoFlame style={{ fontSize: "50px", color: themeColor }} />;
-    return <IoMusicalNote style={{ fontSize: "50px", color: colors.textIcon }} />;
+    const icon = builtInPlaylists.find(({ id }) => id === playlist.id)?.icon;
+    const Icon = icon ?? IoMusicalNote;
+    return <Icon style={{ fontSize: "50px", color: icon ? themeColor : colors.textIcon }} />;
   };
 
   // Helper to render 2x2 grid of covers
@@ -486,10 +506,7 @@ export function PlaylistView({
                   fontStyle: "italic",
                 }}
               >
-                {selectedPlaylist.id === RECENTLY_PLAYED_ID
-                  ? "Your most recently played songs"
-                  : "The songs you play the most"}{" "}
-                • updates automatically
+                {selectedPlaylist.description}
               </div>
             ) : isEditingDescription ? (
               <div
@@ -742,6 +759,12 @@ export function PlaylistView({
           key="detail"
           ref={scrollAreaRef}
         >
+          {selectedPlaylist.id === FAVORITES_ID && favoriteIds && tracks.length === 0 && (
+            <p style={{ margin: "16px", color: colors.textMuted }}>
+              Use the heart in the playback bar or choose Add to Favorites from a song’s right-click
+              menu.
+            </p>
+          )}
           <VirtualGrid
             items={filteredTracks}
             gap={0}

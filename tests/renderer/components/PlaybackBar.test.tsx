@@ -12,6 +12,7 @@ const renderBar = () => {
     <PlaybackBar
       isPlaying={false}
       currentTrack={song()}
+      isFavorite={false}
       audioRef={{ current: audio }}
       duration={600}
       isShuffle={false}

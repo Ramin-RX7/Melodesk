@@ -1,9 +1,10 @@
 import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Playlist } from "../../../src/renderer/types";
+import { ContextMenuAction, FileItem, Playlist } from "../../../src/renderer/types";
 import { FakeBrowserWindow } from "../../helpers/electron";
-import { freshMain, profilePath, seedUserData, waitFor } from "../../helpers/main";
+import { freshMain, profilePath, seedUserData, useLibrary, waitFor } from "../../helpers/main";
 
 let electron: Awaited<ReturnType<typeof freshMain>>;
 let win: FakeBrowserWindow;
@@ -34,6 +35,149 @@ const create = async (name: string, songs: string[] = []) => {
   const p = await electron.invoke<Playlist>("create-playlist", name);
   return songs.length ? electron.invoke<Playlist>("update-playlist", p.id, { songs }) : p;
 };
+
+describe("favorites", () => {
+  const favoriteEvents = () => win.webContents.sentOn<string[]>("favorites-changed");
+  const list = () => electron.invoke<string[]>("get-favorites");
+  const set = (path: unknown, state: unknown) => electron.invoke("set-favorite", path, state);
+
+  it("persists unique IDs in newest-first order and keeps Favorites out of user playlists", async () => {
+    const lib = await useLibrary();
+    const first = lib.file("Library A/Album One/01 First Light.mp3");
+    const second = lib.file("Library A/Album One/02 Second Wind.mp3");
+    const tracks = [first, second].map((path, i) => ({
+      path,
+      name: "test.mp3",
+      hash: `stable-${i}`,
+      isDirectory: false,
+      isMedia: true,
+    }));
+    const { saveCache } = await import("../../../src/main/services/cacheService");
+    saveCache(tracks);
+    expect(await list()).toEqual([]);
+    expect(await set(first, true)).toBe(true);
+    expect(await set(second, true)).toBe(true);
+    expect(await set(first, true)).toBe(true);
+    expect(await list()).toEqual(["stable-1", "stable-0"]);
+    expect(favoriteEvents()).toEqual([["stable-0"], ["stable-1", "stable-0"]]);
+    expect(await electron.invoke("get-playlists")).toEqual([]);
+
+    expect(await set(first, false)).toBe(true);
+    expect(await set(first, false)).toBe(true);
+    expect(await list()).toEqual(["stable-1"]);
+    expect(favoriteEvents()).toHaveLength(3);
+    // Load the same profile with fresh modules, as on restart.
+    electron.ipcMain.removeHandler("take-pending-notifications");
+    vi.resetModules();
+    expect((await import("../../../src/main/services/favoritesService")).getFavorites()).toEqual([
+      "stable-1",
+    ]);
+  });
+
+  it("rejects non-library paths and keeps favorites unchanged after a failed write", async () => {
+    const lib = await useLibrary();
+    const original = lib.file("Library A/Album One/01 First Light.mp3");
+    const { saveCache } = await import("../../../src/main/services/cacheService");
+    saveCache([
+      { path: original, name: "song.mp3", hash: "stable", isDirectory: false, isMedia: true },
+    ]);
+    const traversal =
+      path.join(path.dirname(original), "missing") +
+      path.sep +
+      ".." +
+      path.sep +
+      path.basename(original);
+    for (const target of [lib.file("outside.mp3"), traversal, null]) {
+      expect(await set(target, true)).toBe(false);
+    }
+    expect(await set(original, "true")).toBe(false);
+    expect(favoriteEvents()).toEqual([]);
+    expect(await set(original, true)).toBe(true);
+
+    const rename = vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw Object.assign(new Error("disk failure"), { code: "EIO" });
+    });
+    try {
+      expect(await set(original, false)).toBe(false);
+    } finally {
+      rename.mockRestore();
+    }
+    expect(await list()).toEqual(["stable"]);
+    expect(favoriteEvents()).toEqual([["stable"]]);
+    expect(JSON.parse(fs.readFileSync(await profilePath("favorites.json"), "utf8"))).toEqual([
+      "stable",
+    ]);
+  });
+
+  it("follows a song moved, removed and returned through library scans", async () => {
+    const lib = await useLibrary();
+    const original = lib.file("Library A/Album One/01 First Light.mp3");
+    const relocated = path.join(lib.b, "moved.mp3");
+    const outside = path.join(lib.root, "offline.mp3");
+    const { updateLibrary } = await import("../../../src/main/services/library/libraryUpdater");
+    const { getCacheList } = await import("../../../src/main/services/cacheService");
+    await updateLibrary();
+    const id = getCacheList().find((track) => track.path === original)?.hash;
+    expect(id).toBeTruthy();
+    expect(await set(original, true)).toBe(true);
+    fs.renameSync(original, relocated);
+    await updateLibrary();
+    expect(getCacheList().find((track) => track.hash === id)?.path).toBe(relocated);
+    fs.renameSync(relocated, outside);
+    await updateLibrary();
+    expect(getCacheList().some((track) => track.hash === id)).toBe(false);
+    expect(await list()).toEqual([id]);
+    fs.renameSync(outside, relocated);
+    await updateLibrary();
+    expect(getCacheList().find((track) => track.hash === id)?.path).toBe(relocated);
+    expect(await set(relocated, false)).toBe(true);
+    expect(await list()).toEqual([]);
+  });
+
+  it("uses a dedicated song menu action whose label follows saved membership", async () => {
+    const lib = await useLibrary();
+    const song: FileItem = {
+      path: lib.file("Library A/Album One/01 First Light.mp3"),
+      name: "First Light.mp3",
+      isDirectory: false,
+      isMedia: true,
+      hash: "stable",
+    };
+    const { saveCache } = await import("../../../src/main/services/cacheService");
+    const { registerMenuHandlers } = await import("../../../src/main/ipc/menuHandlers");
+    saveCache([song]);
+    registerMenuHandlers();
+    await create("Mix");
+
+    const openMenu = async (track: FileItem, choose?: string) => {
+      const result = electron.invoke<ContextMenuAction | null>("show-song-context-menu", track);
+      type Item = { label?: string; click?: () => void; submenu?: Item[] };
+      const { template, popup } = electron.Menu.buildFromTemplate.mock.results.at(-1)!.value as {
+        template: Item[];
+        popup: ReturnType<typeof vi.fn>;
+      };
+      expect(
+        template
+          .find(({ label }) => label === "Add to Playlist")
+          ?.submenu?.map(({ label }) => label),
+      ).toEqual(["Mix"]);
+      if (choose) template.find(({ label }) => label === choose)!.click!();
+      popup.mock.calls[0][0].callback();
+      return { result: await result, labels: template.map(({ label }) => label) };
+    };
+    expect((await openMenu(song, "Add to Favorites")).result).toEqual({
+      type: "set-favorite",
+      favorited: true,
+    });
+    expect(await set(song.path, true)).toBe(true);
+    expect((await openMenu(song, "Remove from Favorites")).result).toEqual({
+      type: "set-favorite",
+      favorited: false,
+    });
+    const external = await openMenu({ ...song, path: lib.file("outside.mp3") });
+    expect(external.labels.filter((label) => label?.includes("Favorites"))).toEqual([]);
+  });
+});
 
 describe("playlist CRUD", () => {
   it("creates, reads, updates and deletes", async () => {

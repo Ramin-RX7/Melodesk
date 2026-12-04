@@ -12,6 +12,8 @@ import {
   IoRepeat,
   IoList,
   IoDocumentTextOutline,
+  IoHeart,
+  IoHeartOutline,
   IoMusicalNote,
   IoVolumeHigh,
   IoVolumeMedium,
@@ -29,6 +31,8 @@ interface PlaybackBarProps {
   onSeek: (time: number) => void;
   onShowDetails: () => void;
   onShowLyrics: () => void;
+  isFavorite: boolean;
+  onToggleFavorite?: () => void;
   onNext: () => void;
   onPrevious: () => void;
   isShuffle: boolean;
@@ -56,6 +60,8 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
   onSeek,
   onShowDetails,
   onShowLyrics,
+  isFavorite,
+  onToggleFavorite,
   onNext,
   onPrevious,
   isShuffle,
@@ -70,6 +76,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
   themeColor,
   onContextMenu,
 }) => {
+  const favoriteLabel = isFavorite ? "Remove from Favorites" : "Add to Favorites";
   const currentTime = useAudioTime(audioRef);
   const [localTime, setLocalTime] = React.useState(currentTime);
   const isDragging = React.useRef(false);
@@ -424,6 +431,21 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
           </div>
           <button style={buttonStyle} onClick={onShowQueue} title="Queue">
             <IoList />
+          </button>
+          <button
+            style={{
+              ...buttonStyle,
+              color: isFavorite ? themeColor : buttonStyle.color,
+              opacity: onToggleFavorite ? 1 : 0.5,
+              cursor: onToggleFavorite ? "pointer" : "default",
+            }}
+            onClick={onToggleFavorite}
+            disabled={!onToggleFavorite}
+            aria-label={favoriteLabel}
+            aria-pressed={isFavorite}
+            title={favoriteLabel}
+          >
+            {isFavorite ? <IoHeart /> : <IoHeartOutline />}
           </button>
           <button style={buttonStyle} onClick={onShowLyrics} title="Lyrics">
             <IoDocumentTextOutline />

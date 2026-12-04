@@ -414,6 +414,7 @@ To test against a throwaway profile without touching the real one, launch with `
 | `session.json`                                                  | `services/sessionService.ts`      | Queue / shuffle / repeat / current track path, playback `position` and `customOrder` (queue reordered by hand), normal and mini window bounds, and the last folder and image picked in file pickers |
 | `tracker/play_counts.json`, `tracker/play_history/YYYY-MM.json` | `services/trackerService.ts`      | Play counts by hash; monthly play logs                                                                                                                                                              |
 | `playlists/<id>.json`                                           | `ipc/playlistHandlers.ts`         | One file per playlist                                                                                                                                                                               |
+| `favorites.json`                                                | `services/favoritesService.ts`    | Favorite song IDs, newest first. Library moves keep the ID, and unavailable songs reappear when they return.                                                                                        |
 | `artists/<md5(name)>.json`                                      | `ipc/artistHandlers.ts`           | Artist bio + picture                                                                                                                                                                                |
 | `art_cache/`                                                    | `services/artCacheService.ts`     | Cover art and artist images, named after their content; unused files are cleaned after scans; `.version` marks the one-time conversion                                                              |
 
@@ -475,6 +476,7 @@ src/
 │   ├── useQueue.ts                  # Playback queue state, shuffle, repeat mode, current index
 │   ├── usePlaybackController.ts     # Coordinates audio + queue; next/prev, end-of-track, queue mutations, file drop
 │   ├── useEqualizer.ts              # Web Audio 10-band EQ graph on the <audio> element; applies config gains
+│   ├── useFavorites.ts              # Favorite IDs shared by the playback bar and playlist, updated by IPC
 │   ├── useKeyboardControls.ts       # Global key/mouse-back handler driven by config.keybindings
 │   ├── useLibrary.ts                # Subscribes to library-updated events; loads directory trees
 │   ├── useLibraryScanStatus.ts      # Live LibraryScanStatus (initial fetch + library-scan-status events)
@@ -583,6 +585,7 @@ src/
     │   ├── playlistHandlers.ts      # get-playlists, get-playlist, create-playlist, update-playlist, delete-playlist,
     │   │                            #   add-songs-to-playlist (duplicate dialog), remove-playlist-duplicates (confirm);
     │   │                            #   broadcasts playlists-changed; loadPlaylistFile() repairs damaged files
+    │   │                            # get-favorites, set-favorite, broadcasts favorites-changed
     │   ├── artistHandlers.ts        # get-artist-info, get-artist-pictures (all, by name), update-artist-info,
     │   │                            #   select-artist-image
     │   ├── menuHandlers.ts          # show-song-context-menu + show-group-context-menu
@@ -597,6 +600,7 @@ src/
     │
     └── services/
         ├── configService.ts         # Loads/saves userData/config.json; DEFAULT_CONFIG schema lives here
+        ├── favoritesService.ts      # userData/favorites.json — ordered stable song IDs for built-in Favorites
         ├── notifyService.ts         # notify(level, message) — toast in every window; queues early ones
         ├── confirmService.ts        # askUser() — questions shown in the renderer's ConfirmDialog
         ├── mediaAccess.ts           # canServe(): which files media:// may serve (library, art cache, dropped files)
@@ -731,6 +735,7 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - **Playing songs from lists:** every song list plays on **double-click** when `config.doubleClickToPlay` (default `true`), else on single click: `onClick={() => !doubleClickToPlay && play()}` plus `onDoubleClick={() => doubleClickToPlay && play()}`. Pass the visible list as the queue (`handleFileSelect(song, list)` / `playTrack(song, list)`). The **Queue** page is the one exception: a single click there plays.
 - **Long lists are virtualized:** any list or card grid that can hold the whole library renders through `<VirtualGrid>` (or `useVirtualGrid` when the parent needs `scrollToItem`, like the Queue). It scrolls with the page's own scroll area, so `onScrollRef` and Back keep working. Keep `estimateRowHeight` accurate (a function of the column width for square-cover cards): a wrong estimate makes the scroll position jump and Back land a row off. Card heights live next to the cards (`SONG_CARD_HEIGHT`, `GROUP_CARD_HEIGHT`), so update them when a card's layout changes. List thumbnails use `loading="lazy"`.
 - **Adding songs to a playlist always goes through `window.api.addSongsToPlaylist(id, paths)`**, never `updatePlaylist` with a hand-built list. The main process asks about duplicates (add anyway / skip / cancel) and reports the result with a toast. Playlist changes are broadcast as `playlists-changed`, so open playlist pages reload by themselves.
+- **Favorites** is a built-in playlist whose membership changes through `window.api.setFavorite(path, favorited)`. Its dedicated playback bar and song menu actions share membership via `favorites-changed`. The usual playlist pickers list user playlists.
 - **Artists:** use `artistsOf(song)` from `utils/metadata.ts` (never `metadata.artists` directly) for grouping and navigation. Songs without an artist tag belong to `UNKNOWN_ARTIST`, a special group listed last, without bio or picture editing. Album links are only offered for songs that have an album.
 - **Forms that edit saved data** (e.g. the artist bio) must cancel and reset when the user navigates away or the subject changes, so a draft is never saved onto the wrong item.
 - Some types are re-declared locally on the main side (`Playlist` in `playlistHandlers.ts`, `ArtistInfo` in `artistHandlers.ts`). If you change a shape, update those copies too.

@@ -187,6 +187,7 @@ export type ContextMenuAction =
   | { type: "go-to-album" }
   | { type: "go-to-artist"; artist: string }
   | { type: "open-details" }
+  | { type: "set-favorite"; favorited: boolean }
   | { type: "add-to-playlist"; playlistId: string };
 
 export type GroupContextMenuAction =
@@ -237,6 +238,9 @@ declare global {
       /** Asks for confirmation; resolves to the (possibly unchanged) playlist. */
       removePlaylistDuplicates: (id: string) => Promise<Playlist | null>;
       onPlaylistsChanged: (callback: () => void) => () => void;
+      getFavorites: () => Promise<string[]>;
+      setFavorite: (filePath: string, favorited: boolean) => Promise<boolean>;
+      onFavoritesChanged: (callback: (ids: string[]) => void) => () => void;
       writeMetadata: (filePath: string, tags: TagEdits) => Promise<boolean>;
       getLyricsState: (filePath: string) => Promise<LyricsState>;
       fetchLyrics: (filePath: string, revision: string) => Promise<LyricsFetchResult>;
