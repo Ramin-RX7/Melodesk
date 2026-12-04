@@ -351,6 +351,7 @@ The window only shows MeloDesk's own pages, but songs and covers come from the u
 - **No navigation, popups, webviews or permissions** (`security.ts`: `will-navigate`, `setWindowOpenHandler`, `setPermissionRequestHandler`).
 - **`open-external-url` opens `http(s)` links only**; other schemes can start programs.
 - **`write-metadata` writes only to MP3 files in the library cache.**
+- **Lyrics IPC** checks that the MP3 is in the library cache and still resolves under a configured library root. Only the main process contacts LRCLIB, on demand, using song tags for matching.
 - **Ids and paths from the page are never trusted as file names:** playlist ids must match `[\w-]+` (`isPlaylistId` in `playlistHandlers.ts`), and `get-directory-tree` only lists folders inside the library folders. Any new handler that turns page input into a file path needs the same kind of check, and a test with `../` input.
 
 ### Routing & navigation (renderer)
@@ -564,6 +565,7 @@ src/
 │       │
 │       ├── PlaylistView.tsx         # Playlist page — create, view, edit, add/remove songs, drag-reorder, sort
 │       ├── SongDetailsView.tsx      # Full-screen detail — metadata, editable tags (MP3), album art, lyrics, add-to-playlist
+│       ├── LyricsDialog.tsx         # Embedded lyrics viewer, LRCLIB matches and MP3 lyrics editor
 │       └── SettingsView.tsx         # Settings page — sections: Appearance, Playback, Equalizer, Startup, Home,
 │                                    #   Library & Browsing, Keyboard Shortcuts, Library Folders
 │
@@ -577,6 +579,7 @@ src/
     │   │                            #   (events: library-scan-status, library-updated)
     │   ├── configHandlers.ts        # get-config, update-config (re-inits watcher when libraryPaths change)
     │   ├── metadataHandlers.ts      # get-metadata (incl. hash), write-metadata (node-id3; library MP3s only)
+    │   ├── lyricsHandlers.ts        # get-lyrics-state, fetch-lyrics, save-lyrics (library MP3s only)
     │   ├── playlistHandlers.ts      # get-playlists, get-playlist, create-playlist, update-playlist, delete-playlist,
     │   │                            #   add-songs-to-playlist (duplicate dialog), remove-playlist-duplicates (confirm);
     │   │                            #   broadcasts playlists-changed; loadPlaylistFile() repairs damaged files
@@ -602,6 +605,8 @@ src/
         ├── jsonStore.ts             # readJson/writeJson: atomic writes, .bak backups, .corrupt + restore
         ├── cacheService.ts          # userData/library_cache.json — location-keyed FileItem map, kept in memory
         ├── metadataService.ts       # Tag extraction helpers (artists splitting, extractMetadata); saves album art
+        ├── lyricsProvider.ts        # LRCLIB lookup, match confidence and shared cooldown
+        ├── mp3Lyrics.ts             # Preserves other frames and audio while updating ID3 lyrics
         ├── hashUtil.ts              # hashPath() — sha1 of the normalized path (cache key; a new song's first id)
         ├── sessionService.ts        # userData/session.json — playback state + window/mini-window bounds
         ├── trackerService.ts        # userData/tracker/ — play_counts.json + monthly play_history

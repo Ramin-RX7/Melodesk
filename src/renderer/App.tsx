@@ -92,7 +92,7 @@ export default function App() {
   // A song's tags were edited on the details page: show the new data everywhere it appears.
   const handleTrackUpdated = (updatedTrack: FileItem) => {
     const replace = (t: FileItem) => (t.path === updatedTrack.path ? updatedTrack : t);
-    setDetailsTrack(updatedTrack);
+    setDetailsTrack((prev) => (prev ? replace(prev) : prev));
     setCurrentTrack((prev) => (prev ? replace(prev) : prev));
     setAllTracks((prev) => prev.map(replace));
     setQueue((prev) => prev.map(replace));
@@ -812,6 +812,7 @@ export default function App() {
               if (view === "details") {
                 return view === "details" && detailsTrack ? (
                   <SongDetailsView
+                    key={detailsTrack.path}
                     currentTrack={detailsTrack}
                     themeColor={themeColor}
                     onBack={handleGoBack}

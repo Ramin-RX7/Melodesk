@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Fetch lyrics from LRCLIB or write your own in the Lyrics dialog, and save them directly to MP3 files in your library.
+
 ## [0.3.0] - 2026-11-07
 
 ### Added

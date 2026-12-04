@@ -106,6 +106,7 @@ export const hasHandler = (channel: string) => handlers.has(channel);
 export const app = {
   getPath: (name: string) => (name === "userData" ? userDataDir : path.join(userDataDir, name)),
   getAppPath: () => process.cwd(),
+  getVersion: () => "0.0.0-test",
   on: vi.fn((_event: string, _listener: (...args: never[]) => void) => {}),
   quit: vi.fn(),
   whenReady: () => Promise.resolve(),
@@ -138,7 +139,7 @@ export const protocol = {
 };
 
 export const net = {
-  fetch: vi.fn(async (_request: Request, _options?: object) => new Response("app file")),
+  fetch: vi.fn(async (_request: string | Request, _options?: object) => new Response("app file")),
 };
 
 type PermissionHandler = (

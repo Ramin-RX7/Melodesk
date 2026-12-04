@@ -7,6 +7,7 @@ import { importEsm } from "./esmImport";
 
 // music-metadata is ESM-only (importEsm); these are the parts of its result that are read here.
 export interface ParsedAudio {
+  native?: Record<string, { id: string; value?: unknown }[]>;
   common: {
     title?: string;
     artist?: string;
@@ -85,8 +86,21 @@ type SongMetadata = NonNullable<FileItem["metadata"]>;
 
 const firstLyrics = (lyrics: ParsedAudio["common"]["lyrics"]): string | undefined => {
   if (!lyrics || typeof lyrics === "string") return lyrics || undefined;
-  const first = lyrics[0];
-  return typeof first === "string" ? first : first?.text;
+  return lyrics.map((entry) => (typeof entry === "string" ? entry : entry.text)).find(Boolean);
+};
+
+const lyricsOf = (metadata: ParsedAudio) => {
+  const nativeLyrics = Object.entries(metadata.native ?? {})
+    .filter(([type]) => type.startsWith("ID3v2."))
+    .flatMap(([, frames]) => frames)
+    .find(({ id }) => id === "USLT" || id === "ULT");
+  // The reader exposes ID3v2.2 ULT in native tags only. Prefer the same unsynced frame the
+  // editor updates even when a file also has synced lyrics or multiple languages.
+  const value = nativeLyrics?.value;
+  if (typeof value === "object" && value && "text" in value && typeof value.text === "string") {
+    return value.text;
+  }
+  return firstLyrics(metadata.common.lyrics);
 };
 
 export const extractMetadata = (
@@ -112,12 +126,35 @@ export const extractMetadata = (
     format: metadata.format.codec || metadata.format.container,
     bitrate: metadata.format.bitrate,
     bpm: metadata.common.bpm,
-    lyrics: firstLyrics(metadata.common.lyrics),
+    lyrics: lyricsOf(metadata),
   };
 };
 
 // Reads a song's tags and saves its embedded cover to the art cache. Throws if the file can't be
 // parsed.
+export const readLyricsMetadata = async (filePath: string) => {
+  musicMetadata ??= await importEsm<MusicMetadata>("music-metadata");
+  const parsed = await musicMetadata.parseFile(filePath);
+  return {
+    isMp3: parsed.format.container === "MPEG" && !!parsed.format.codec?.endsWith("Layer 3"),
+    title: parsed.common.title?.trim() ?? "",
+    artist:
+      parsed.common.artist?.trim() ||
+      parsed.common.artists?.filter(Boolean).join(", ").trim() ||
+      "",
+    album: parsed.common.album?.trim() ?? "",
+    duration: parsed.format.duration,
+    lyrics: lyricsOf(parsed) ?? "",
+    hasLyrics:
+      Boolean(parsed.common.lyrics?.length) ||
+      Object.entries(parsed.native ?? {}).some(
+        ([tag, frames]) =>
+          tag.startsWith("ID3") &&
+          frames.some(({ id }) => ["USLT", "ULT", "SYLT", "SLT"].includes(id)),
+      ),
+  };
+};
+
 export const readSongMetadata = async (filePath: string) => {
   musicMetadata ??= await importEsm<MusicMetadata>("music-metadata");
   const parsed = await musicMetadata.parseFile(filePath);

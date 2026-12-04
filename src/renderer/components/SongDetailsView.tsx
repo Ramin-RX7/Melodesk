@@ -6,11 +6,11 @@ import {
   IoCreate,
   IoImage,
   IoMusicalNotes,
-  IoSearch,
   IoSave,
   IoClose,
 } from "react-icons/io5";
 import { colors } from "../theme/colors";
+import { LyricsDialog } from "./LyricsDialog";
 import { UNKNOWN_ARTIST } from "../../utils/metadata";
 
 interface SongDetailsViewProps {
@@ -40,7 +40,7 @@ export function SongDetailsView({
   const [showPlaylistModal, setShowPlaylistModal] = useState(false);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [isSaving, setIsSaving] = useState(false);
-  const [showLyricsModal, setShowLyricsModal] = useState(false);
+  const [lyricsPath, setLyricsPath] = useState<string>();
 
   // Form State
   const [formData, setFormData] = useState({
@@ -67,10 +67,10 @@ export function SongDetailsView({
 
   useEffect(() => {
     if (openLyrics) {
-      setShowLyricsModal(true);
+      setLyricsPath(currentTrack.path);
       onLyricsConsumed?.();
     }
-  }, [openLyrics, onLyricsConsumed]);
+  }, [currentTrack.path, openLyrics, onLyricsConsumed]);
 
   useEffect(() => {
     if (showPlaylistModal) {
@@ -695,7 +695,7 @@ export function SongDetailsView({
                   <IoImage /> Fix Cover Art
                 </button>
                 <button
-                  onClick={() => setShowLyricsModal(true)}
+                  onClick={() => setLyricsPath(currentTrack.path)}
                   style={{
                     backgroundColor: colors.bgControl,
                     border: `1px solid ${colors.border}`,
@@ -850,95 +850,13 @@ export function SongDetailsView({
         </div>
       )}
 
-      {showLyricsModal && (
-        <div
-          onClick={() => setShowLyricsModal(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: colors.overlay70,
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            zIndex: 9999,
-            backdropFilter: "blur(4px)",
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "min(700px, 90vw)",
-              maxHeight: "80vh",
-              overflowY: "auto",
-              backgroundColor: colors.bgSurface,
-              border: `1px solid ${colors.borderSubtle}`,
-              borderRadius: "16px",
-              padding: "24px",
-              color: colors.textPrimary,
-              boxShadow: `0 10px 40px ${colors.overlay50}`,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: "20px",
-              }}
-            >
-              <h2 style={{ margin: 0 }}>Lyrics</h2>
-
-              <button
-                onClick={() => {
-                  const title = meta.title || currentTrack.name.replace(/\.[^.]+$/, "");
-                  const artists = meta.artists?.join(" ") || meta.artist;
-                  const query = [artists, title, "lyrics"].filter(Boolean).join(" ");
-                  const url = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
-                  window.api.openExternalUrl(url);
-                }}
-                style={{
-                  backgroundColor: colors.bgControl,
-                  border: `1px solid ${colors.border}`,
-                  color: colors.textTertiary,
-                  padding: "10px 20px",
-                  borderRadius: "8px",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                }}
-              >
-                <IoSearch /> Find Lyrics
-              </button>
-
-              <button
-                onClick={() => setShowLyricsModal(false)}
-                aria-label="Close"
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: colors.textMuted,
-                  cursor: "pointer",
-                  fontSize: "24px",
-                }}
-              >
-                ×
-              </button>
-            </div>
-
-            <div
-              style={{
-                whiteSpace: "pre-wrap",
-                lineHeight: 1.8,
-                color: colors.textSecondary,
-                userSelect: "text",
-                cursor: "text",
-              }}
-            >
-              {meta?.lyrics || "No lyrics available for this song."}
-            </div>
-          </div>
-        </div>
+      {lyricsPath === currentTrack.path && (
+        <LyricsDialog
+          key={currentTrack.path}
+          track={currentTrack}
+          onClose={() => setLyricsPath(undefined)}
+          onTrackUpdated={onTrackUpdated}
+        />
       )}
     </div>
   );

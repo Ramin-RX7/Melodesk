@@ -8,6 +8,7 @@ import { importEsm } from "../services/esmImport";
 import { readSongMetadata } from "../services/metadataService";
 import { getCache } from "../services/cacheService";
 import { hashPath } from "../services/hashUtil";
+import { serializeTagWrite } from "../services/mp3Lyrics";
 
 // A library song keeps its id after being moved, so it's taken from the cache when known.
 const songId = (filePath: string) => getCache()[hashPath(filePath)]?.hash ?? hashPath(filePath);
@@ -47,20 +48,18 @@ export function registerMetadataHandlers() {
 
   // Tags are only written to MP3 files of the library (node-id3 only handles ID3 tags).
   ipcMain.handle("write-metadata", async (_event, filePath: string, tags: TagEdits) => {
-    if (
-      typeof filePath !== "string" ||
-      path.extname(filePath).toLowerCase() !== ".mp3" ||
-      !getCache()[hashPath(filePath)]
-    ) {
+    const track = typeof filePath === "string" ? getCache()[hashPath(filePath)] : undefined;
+    if (typeof filePath !== "string" || path.extname(filePath).toLowerCase() !== ".mp3" || !track) {
       console.error(
         `Refused to write tags to a file that isn't an MP3 in the library: ${filePath}`,
       );
       return false;
     }
     try {
-      nodeId3Module ??= await importEsm("node-id3");
-      const success = nodeId3Module!.default.update(tags, filePath);
-      return success === true;
+      return await serializeTagWrite(track.path, async () => {
+        nodeId3Module ??= await importEsm("node-id3");
+        return nodeId3Module!.default.update(tags, track.path) === true;
+      });
     } catch (error) {
       console.error("Failed to write metadata (node-id3 might not be installed):", error);
       return false;

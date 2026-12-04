@@ -50,6 +50,10 @@ const api: Api = {
   removePlaylistDuplicates: (id) => ipcRenderer.invoke("remove-playlist-duplicates", id),
   onPlaylistsChanged: (callback) => subscribe<void>("playlists-changed")(() => callback()),
   writeMetadata: (filePath, tags) => ipcRenderer.invoke("write-metadata", filePath, tags),
+  getLyricsState: (filePath) => ipcRenderer.invoke("get-lyrics-state", filePath),
+  fetchLyrics: (filePath, revision) => ipcRenderer.invoke("fetch-lyrics", filePath, revision),
+  saveLyrics: (filePath, revision, text) =>
+    ipcRenderer.invoke("save-lyrics", filePath, revision, text),
   getArtistInfo: (name) => ipcRenderer.invoke("get-artist-info", name),
   getArtistPictures: () => ipcRenderer.invoke("get-artist-pictures"),
   updateArtistInfo: (name, data) => ipcRenderer.invoke("update-artist-info", name, data),

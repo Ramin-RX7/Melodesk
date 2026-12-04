@@ -112,6 +112,40 @@ export interface TagEdits {
   year?: string;
 }
 
+export interface LyricsCandidate {
+  id: number;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  text: string;
+}
+
+export type LyricsCooldown = { status: "cooldown"; reason: "rate-limit" | "busy"; retryAt: number };
+
+export type LyricsFailure =
+  | LyricsCooldown
+  | {
+      status:
+        | "unsupported"
+        | "unsupported-tag"
+        | "changed"
+        | "invalid-text"
+        | "read-failed"
+        | "write-failed"
+        | "no-match"
+        | "no-plain-lyrics"
+        | "timeout"
+        | "provider-error";
+    };
+
+export type LyricsState =
+  { status: "ready"; revision: string; lyrics: string; cooldown?: LyricsCooldown } | LyricsFailure;
+
+export type LyricsSaveResult = { status: "saved"; track: FileItem } | LyricsFailure;
+export type LyricsFetchResult =
+  LyricsSaveResult | { status: "review"; candidates: LyricsCandidate[] };
+
 /** A question for the user, shown in the app's own dialog (main process or renderer). */
 export interface ConfirmOptions {
   title: string;
@@ -204,6 +238,9 @@ declare global {
       removePlaylistDuplicates: (id: string) => Promise<Playlist | null>;
       onPlaylistsChanged: (callback: () => void) => () => void;
       writeMetadata: (filePath: string, tags: TagEdits) => Promise<boolean>;
+      getLyricsState: (filePath: string) => Promise<LyricsState>;
+      fetchLyrics: (filePath: string, revision: string) => Promise<LyricsFetchResult>;
+      saveLyrics: (filePath: string, revision: string, text: string) => Promise<LyricsSaveResult>;
       getArtistInfo: (name: string) => Promise<ArtistInfo | null>;
       /** Custom pictures of all artists that have one, by artist name. */
       getArtistPictures: () => Promise<Record<string, string>>;

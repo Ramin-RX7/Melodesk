@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { SongDetailsView } from "../../../src/renderer/components/SongDetailsView";
-import { FileItem } from "../../../src/renderer/types";
+import { FileItem, LyricsFetchResult } from "../../../src/renderer/types";
 import { fakeApi, installApi } from "../../helpers/api";
 import { song } from "../../helpers/songs";
 
@@ -20,16 +20,21 @@ const flac = song({ path: "C:\\Music\\track.flac", title: "Lossless" });
 
 const renderDetails = (track: FileItem = mp3) => {
   const handlers = { onTrackUpdated: vi.fn(), notify: vi.fn() };
-  render(
+  const view = (currentTrack: FileItem) => (
     <SongDetailsView
-      currentTrack={track}
+      currentTrack={currentTrack}
       themeColor="#000"
       onBack={vi.fn()}
       onNavigate={vi.fn()}
       {...handlers}
-    />,
+    />
   );
-  return { user: userEvent.setup(), ...handlers };
+  const { rerender } = render(view(track));
+  return {
+    user: userEvent.setup(),
+    ...handlers,
+    showTrack: (next: FileItem) => rerender(view(next)),
+  };
 };
 
 const startEditing = async (user: ReturnType<typeof userEvent.setup>) =>
@@ -91,14 +96,14 @@ describe("editing tags", () => {
   });
 });
 
-describe("Find Lyrics", () => {
+describe("Search Web", () => {
   const searchedFor = () =>
     decodeURIComponent(fakeApi().openExternalUrl.mock.calls[0][0].split("?q=")[1]);
 
   it("searches the web with the song's artists and title", async () => {
     const { user } = renderDetails();
     await user.click(screen.getByRole("button", { name: /show lyrics/i }));
-    await user.click(screen.getByRole("button", { name: /find lyrics/i }));
+    await user.click(screen.getByRole("button", { name: /search web/i }));
     expect(searchedFor()).toBe("Adele Guest Hello lyrics");
   });
 
@@ -110,7 +115,86 @@ describe("Find Lyrics", () => {
     });
     const { user } = renderDetails(untagged);
     await user.click(screen.getByRole("button", { name: /show lyrics/i }));
-    await user.click(screen.getByRole("button", { name: /find lyrics/i }));
+    await user.click(screen.getByRole("button", { name: /search web/i }));
     expect(searchedFor()).toBe("demo take lyrics");
+  });
+});
+
+describe("embedded lyrics", () => {
+  const ready = { status: "ready", revision: "revision", lyrics: "Original lyrics" } as const;
+  const updated = { ...mp3, metadata: { ...mp3.metadata, lyrics: "My new lyrics" } };
+  const open = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: /show lyrics/i }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Fetch Lyrics" })).toBeEnabled());
+  };
+
+  it("keeps a failed manual draft and saves it when the user retries", async () => {
+    const save = vi
+      .fn<Window["api"]["saveLyrics"]>()
+      .mockResolvedValueOnce({ status: "write-failed" })
+      .mockResolvedValueOnce({ status: "saved", track: updated });
+    installApi({ getLyricsState: async () => ready, saveLyrics: save });
+    const { user, onTrackUpdated } = renderDetails();
+    await open(user);
+    await user.click(screen.getByRole("button", { name: "Edit Lyrics" }));
+    const field = screen.getByRole("textbox", { name: "Lyrics text" });
+    expect(field).toHaveValue(ready.lyrics);
+    await user.clear(field);
+    await user.type(field, "My new lyrics");
+    const saveButton = screen.getByRole("button", { name: "Save Lyrics" });
+    await user.click(saveButton);
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(mp3.path, ready.revision, "My new lyrics"),
+    );
+    expect(field).toHaveValue("My new lyrics");
+    await user.click(saveButton);
+    await waitFor(() => expect(onTrackUpdated).toHaveBeenCalledWith(updated));
+  });
+
+  it("puts a selected match in the editor and saves only when asked", async () => {
+    installApi({
+      getLyricsState: async () => ready,
+      fetchLyrics: async () => ({
+        status: "review",
+        candidates: [
+          {
+            id: 1,
+            title: "Hello (Live)",
+            artist: "Adele",
+            album: "",
+            duration: 300,
+            text: "My new lyrics",
+          },
+        ],
+      }),
+      saveLyrics: async () => ({ status: "saved", track: updated }),
+    });
+    const { user } = renderDetails();
+    await open(user);
+    await user.click(screen.getByRole("button", { name: "Fetch Lyrics" }));
+    await user.click(await screen.findByRole("button", { name: /hello \(live\)/i }));
+    expect(screen.getByRole("textbox", { name: "Lyrics text" })).toHaveValue("My new lyrics");
+    expect(fakeApi().saveLyrics).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save Lyrics" }));
+    expect(fakeApi().saveLyrics).toHaveBeenCalledWith(mp3.path, ready.revision, "My new lyrics");
+  });
+
+  it("ignores the result of fetching lyrics when the user switches songs", async () => {
+    let finish!: (value: LyricsFetchResult) => void;
+    installApi({
+      getLyricsState: async () => ready,
+      fetchLyrics: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const { user, onTrackUpdated, showTrack } = renderDetails();
+    await open(user);
+    await user.click(screen.getByRole("button", { name: "Fetch Lyrics" }));
+    showTrack({ ...mp3, path: "C:\\Music\\different.mp3", name: "different.mp3" });
+    await act(async () => finish({ status: "saved", track: updated }));
+    expect(onTrackUpdated).not.toHaveBeenCalled();
+    await open(user);
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });

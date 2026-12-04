@@ -1,0 +1,176 @@
+import { randomUUID } from "crypto";
+import { constants, type BigIntStats } from "fs";
+import fs from "fs/promises";
+import path from "path";
+import { importEsm } from "./esmImport";
+import { readSongMetadata } from "./metadataService";
+
+type Id3 = {
+  default: {
+    create: (tags: { unsynchronisedLyrics: { language: string; text: string } }) => Buffer;
+  };
+};
+let id3: Id3 | undefined;
+const writes = new Map<string, Promise<unknown>>();
+
+export async function serializeTagWrite<T>(filePath: string, write: () => T | Promise<T>) {
+  const pending = (writes.get(filePath) ?? Promise.resolve()).then(write, write);
+  writes.set(filePath, pending);
+  try {
+    return await pending;
+  } finally {
+    if (writes.get(filePath) === pending) writes.delete(filePath);
+  }
+}
+
+export const fileRevision = (stats: BigIntStats) =>
+  [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(":");
+
+class UnsupportedTag extends Error {}
+
+function readSyncsafe(bytes: Buffer) {
+  let value = 0;
+  for (const byte of bytes) {
+    if (byte > 127) throw new UnsupportedTag();
+    value = (value << 7) | byte;
+  }
+  return value;
+}
+
+function writeSyncsafe(bytes: Buffer, offset: number, value: number) {
+  if (value >= 0x10000000) throw new UnsupportedTag();
+  for (let index = offset + 3; index >= offset; index--) {
+    bytes[index] = value & 127;
+    value >>>= 7;
+  }
+}
+
+// Keep the existing tag version and copy unrelated frames verbatim. Layouts with extended
+// headers, tag-level unsynchronisation or a footer need additional bookkeeping.
+export function withMp3Lyrics(original: Buffer, newTag: Buffer): Buffer {
+  if (original.toString("latin1", 0, 3) !== "ID3") return Buffer.concat([newTag, original]);
+  const version = original[3];
+  if (
+    original.length < 10 ||
+    version < 2 ||
+    version > 4 ||
+    original[4] !== 0 ||
+    original[5] !== 0
+  ) {
+    throw new UnsupportedTag();
+  }
+  const end = 10 + readSyncsafe(original.subarray(6, 10));
+  if (end > original.length || original.toString("latin1", end, end + 3) === "ID3") {
+    throw new UnsupportedTag();
+  }
+  const idLength = version === 2 ? 3 : 4;
+  const frameHeaderSize = version === 2 ? 6 : 10;
+  const lyricsId = version === 2 ? "ULT" : "USLT";
+  const frames: Buffer[] = [];
+  let replaced = false;
+  let cursor = 10;
+  while (cursor < end && original[cursor] !== 0) {
+    if (cursor + frameHeaderSize > end) throw new UnsupportedTag();
+    const frameId = original.toString("latin1", cursor, cursor + idLength);
+    if (!/^[A-Z0-9]+$/.test(frameId)) throw new UnsupportedTag();
+    const size =
+      version === 4
+        ? readSyncsafe(original.subarray(cursor + 4, cursor + 8))
+        : original.readUIntBE(cursor + idLength, version === 2 ? 3 : 4);
+    const next = cursor + frameHeaderSize + size;
+    if (!size || next > end) throw new UnsupportedTag();
+    if (!replaced && frameId === lyricsId) {
+      if (version !== 2 && original.readUInt16BE(cursor + 8) !== 0) throw new UnsupportedTag();
+      frames.push(
+        lyricsFrame(lyricsId, version, original.subarray(cursor + frameHeaderSize, next), newTag),
+      );
+      replaced = true;
+    } else {
+      frames.push(original.subarray(cursor, next));
+    }
+    cursor = next;
+  }
+  if (!original.subarray(cursor, end).every((byte) => byte === 0)) throw new UnsupportedTag();
+  if (!replaced) frames.push(lyricsFrame(lyricsId, version, undefined, newTag));
+
+  const frameBytes = frames.reduce((total, frame) => total + frame.length, 0);
+  const paddingSize = Math.max(0, end - 10 - frameBytes);
+  const header = Buffer.from(original.subarray(0, 10));
+  writeSyncsafe(header, 6, frameBytes + paddingSize);
+  return Buffer.concat([header, ...frames, Buffer.alloc(paddingSize), original.subarray(end)]);
+}
+
+function lyricsFrame(id: string, version: number, existing: Buffer | undefined, newTag: Buffer) {
+  const payload = Buffer.from(newTag.subarray(20));
+  // Keep the existing frame's language and descriptor by re-encoding its descriptor in UTF-16.
+  let text = payload;
+  if (existing) {
+    if (existing.length < 5 || existing[0] > (version === 4 ? 3 : 1)) throw new UnsupportedTag();
+    const encoding = existing[0];
+    const width = encoding === 1 || encoding === 2 ? 2 : 1;
+    let end = 4;
+    while (end + width <= existing.length && existing.readUIntBE(end, width) !== 0) end += width;
+    if (end + width > existing.length) throw new UnsupportedTag();
+    const description = existing.subarray(4, end);
+    const bigEndian =
+      encoding === 2 || (encoding === 1 && description[0] === 254 && description[1] === 255);
+    const codec = bigEndian ? "utf-16be" : encoding === 1 ? "utf-16le" : "utf-8";
+    const label =
+      encoding === 0
+        ? description.toString("latin1")
+        : new TextDecoder(codec, { fatal: true }).decode(description);
+    existing.copy(payload, 1, 1, 4);
+    const descriptor = Buffer.from("\ufeff" + label, "utf16le");
+    text = Buffer.concat([
+      payload.subarray(0, 4),
+      descriptor,
+      Buffer.alloc(2),
+      payload.subarray(8),
+    ]);
+  }
+  const header = Buffer.alloc(version === 2 ? 6 : 10);
+  header.write(id, "latin1");
+  if (version === 4) writeSyncsafe(header, 4, text.length);
+  else header.writeUIntBE(text.length, id.length, version === 2 ? 3 : 4);
+  return Buffer.concat([header, text]);
+}
+
+export async function replaceMp3Lyrics(filePath: string, revision: string, text: string) {
+  const staged = path.join(path.dirname(filePath), `.melodesk-${randomUUID()}.tmp`);
+  let created = false;
+  try {
+    const stats = await fs.lstat(filePath, { bigint: true });
+    if (!stats.isFile() || revision !== fileRevision(stats)) return { status: "changed" } as const;
+    await fs.access(filePath, constants.W_OK);
+    id3 ??= await importEsm<Id3>("node-id3");
+    const tag = id3.default.create({ unsynchronisedLyrics: { language: "und", text } });
+    const updated = withMp3Lyrics(await fs.readFile(filePath), tag);
+    const handle = await fs.open(staged, "wx", Number(stats.mode & 0o777n));
+    created = true;
+    try {
+      await handle.writeFile(updated);
+      if (process.platform !== "win32") await handle.chmod(Number(stats.mode & 0o777n));
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    const metadata = await readSongMetadata(staged);
+    if (metadata.lyrics !== text) return { status: "unsupported-tag" } as const;
+    if (revision !== fileRevision(await fs.lstat(filePath, { bigint: true }))) {
+      return { status: "changed" } as const;
+    }
+    await fs.rename(staged, filePath);
+    created = false;
+    return { status: "saved", metadata } as const;
+  } catch (error) {
+    if (error instanceof UnsupportedTag) return { status: "unsupported-tag" } as const;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { status: "changed" } as const;
+    console.error("Failed to save MP3 lyrics:", error);
+    return { status: "write-failed" } as const;
+  } finally {
+    if (created)
+      await fs
+        .unlink(staged)
+        .catch((error) => console.error("Failed to clean up lyrics file:", error));
+  }
+}
