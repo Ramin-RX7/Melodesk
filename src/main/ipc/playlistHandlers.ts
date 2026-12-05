@@ -3,11 +3,14 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 
+import type { SaveQueueResult } from "../../renderer/types";
 import { getCache } from "../services/cacheService";
+import { getConfig } from "../services/configService";
 import { getFavorites, setFavorite } from "../services/favoritesService";
 import { askUser } from "../services/confirmService";
 import { hashPath } from "../services/hashUtil";
 import { setAside, writeJson } from "../services/jsonStore";
+import { isSameOrInside } from "../services/library/libraryPaths";
 import { notify } from "../services/notifyService";
 
 const PLAYLISTS_DIR = path.join(app.getPath("userData"), "playlists");
@@ -172,8 +175,23 @@ const broadcastPlaylistsChanged = () => {
 };
 
 const savePlaylist = (playlist: Playlist) => {
-  writeJson(path.join(PLAYLISTS_DIR, `${playlist.id}.json`), playlist, { pretty: true });
+  if (!writeJson(path.join(PLAYLISTS_DIR, `${playlist.id}.json`), playlist, { pretty: true })) {
+    return false;
+  }
   broadcastPlaylistsChanged();
+  return true;
+};
+
+const createPlaylist = (name: string, songs: string[] = []) => {
+  const now = new Date().toISOString();
+  const playlist: Playlist = {
+    id: crypto.randomUUID(),
+    name,
+    songs,
+    createdAt: now,
+    updatedAt: now,
+  };
+  return savePlaylist(playlist) ? playlist : null;
 };
 
 // Rewrites song paths in every playlist (songs that were moved or renamed); saves only the
@@ -222,17 +240,43 @@ export function setupPlaylistHandlers() {
     return findPlaylist(id);
   });
 
-  ipcMain.handle("create-playlist", (_event, name: string) => {
-    const playlist: Playlist = {
-      id: crypto.randomUUID(),
-      name,
-      songs: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    savePlaylist(playlist);
-    return playlist;
-  });
+  ipcMain.handle("create-playlist", (_event, name: unknown) =>
+    typeof name === "string" && name.trim() ? createPlaylist(name.trim()) : null,
+  );
+
+  ipcMain.handle(
+    "save-queue-as-playlist",
+    (_event, name: unknown, paths: unknown): SaveQueueResult => {
+      if (typeof name !== "string" || !name.trim() || !Array.isArray(paths) || !paths.length) {
+        return { status: "invalid" };
+      }
+
+      const cache = getCache();
+      const roots = getConfig().libraryPaths;
+      const unavailablePaths = new Set<string>();
+      const songs: string[] = [];
+      for (const entry of paths) {
+        if (typeof entry !== "string" || !path.isAbsolute(entry) || entry.includes("\0")) {
+          return { status: "invalid" };
+        }
+        const track = cache[hashPath(entry)];
+        if (
+          track?.isMedia &&
+          !track.isDirectory &&
+          roots.some((root) => isSameOrInside(track.path, root))
+        ) {
+          songs.push(track.path);
+        } else {
+          unavailablePaths.add(entry);
+        }
+      }
+      if (unavailablePaths.size) {
+        return { status: "library-changed", unavailablePaths: [...unavailablePaths] };
+      }
+      const playlist = createPlaylist(name.trim(), songs);
+      return playlist ? { status: "saved", playlist } : { status: "write-failed" };
+    },
+  );
 
   ipcMain.handle(
     "update-playlist",

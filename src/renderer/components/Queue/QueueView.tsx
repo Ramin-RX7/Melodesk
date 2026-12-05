@@ -13,6 +13,7 @@ type QueueViewProps = {
   /** Plays the row at `index` (the queue may contain the same song more than once). */
   onPlayTrack: (track: FileItem, index: number) => void;
   onClearQueue: () => void;
+  onSaveAsPlaylist: () => void;
   onRemoveFromQueue: (index: number) => void;
   /** Moves the row at `from` to `to` (drag and drop). */
   onMoveInQueue: (from: number, to: number) => void;
@@ -28,6 +29,7 @@ export function QueueView({
   themeColor,
   onPlayTrack,
   onClearQueue,
+  onSaveAsPlaylist,
   onRemoveFromQueue,
   onMoveInQueue,
   isCustomOrder,
@@ -67,6 +69,7 @@ export function QueueView({
         totalSongs={queue.length}
         totalDuration={totalDuration}
         onClear={onClearQueue}
+        onSaveAsPlaylist={onSaveAsPlaylist}
         scrollToCurrent={scrollToCurrent}
         isCustomOrder={isCustomOrder}
       />

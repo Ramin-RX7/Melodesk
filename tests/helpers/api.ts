@@ -67,6 +67,11 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
     };
+  const createPlaylist = (name: string, songs: string[] = []) => {
+    const created = { ...findPlaylist(`id-${name}`), name, songs };
+    playlists = [created, ...playlists];
+    return created;
+  };
 
   const defaults: Api = {
     selectDirectories: async () => [],
@@ -103,11 +108,11 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     getPathForFile: (file) => `C:\\Dropped\\${file.name}`,
     getPlaylists: async () => playlists,
     getPlaylist: async (id) => playlists.find((p) => p.id === id) ?? null,
-    createPlaylist: async (name) => {
-      const created = { ...findPlaylist(`id-${name}`), name };
-      playlists = [created, ...playlists];
-      return created;
-    },
+    createPlaylist: async (name) => createPlaylist(name),
+    saveQueueAsPlaylist: async (name, songs) => ({
+      status: "saved",
+      playlist: createPlaylist(name, songs),
+    }),
     updatePlaylist: async (id, data) =>
       savePlaylist({ ...findPlaylist(id), ...data, updatedAt: "2026-01-02T00:00:00.000Z" }),
     deletePlaylist: async (id) => {

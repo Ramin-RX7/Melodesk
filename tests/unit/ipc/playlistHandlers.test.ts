@@ -36,6 +36,69 @@ const create = async (name: string, songs: string[] = []) => {
   return songs.length ? electron.invoke<Playlist>("update-playlist", p.id, { songs }) : p;
 };
 
+describe("saving a queue as a playlist", () => {
+  const queuePaths = async () => {
+    const lib = await useLibrary();
+    const a = lib.file("Library A/Album One/01 First Light.mp3");
+    const b = lib.file("Library A/Album One/02 Second Wind.mp3");
+    const { saveCache } = await import("../../../src/main/services/cacheService");
+    saveCache(
+      [a, b].map((path) => ({ path, name: "test.mp3", isDirectory: false, isMedia: true })),
+    );
+    return { a, b, outside: lib.file("outside.mp3") };
+  };
+
+  it("writes one normal playlist with the supplied order and repeats", async () => {
+    const { a, b } = await queuePaths();
+    const saved = await electron.invoke<{ status: string; playlist: Playlist }>(
+      "save-queue-as-playlist",
+      "  Late Night  ",
+      [b, a, b],
+    );
+    expect(saved).toMatchObject({
+      status: "saved",
+      playlist: { name: "Late Night", songs: [b, a, b] },
+    });
+    expect(await electron.invoke("get-playlists")).toEqual([saved.playlist]);
+    expect(JSON.parse(fs.readFileSync(await playlistFile(saved.playlist.id), "utf8"))).toEqual(
+      saved.playlist,
+    );
+    expect(win.webContents.sentOn("playlists-changed")).toHaveLength(1);
+    expect(win.webContents.sentOn("confirm-request")).toHaveLength(0);
+  });
+
+  it("writes nothing for invalid input, changed eligibility, or a disk failure", async () => {
+    const { a, outside } = await queuePaths();
+    for (const [name, tracks] of [
+      [" ", [a]],
+      ["Mix", []],
+      ["Mix", ["../song.mp3"]],
+      ["Mix", [null]],
+    ]) {
+      expect(await electron.invoke("save-queue-as-playlist", name, tracks)).toEqual({
+        status: "invalid",
+      });
+    }
+    expect(await electron.invoke("save-queue-as-playlist", "Mix", [a, outside, outside])).toEqual({
+      status: "library-changed",
+      unavailablePaths: [outside],
+    });
+
+    const rename = vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw Object.assign(new Error("disk failure"), { code: "EIO" });
+    });
+    try {
+      expect(await electron.invoke("save-queue-as-playlist", "Mix", [a])).toEqual({
+        status: "write-failed",
+      });
+    } finally {
+      rename.mockRestore();
+    }
+    expect(fs.readdirSync(await profilePath("playlists"))).toEqual([]);
+    expect(win.webContents.sentOn("playlists-changed")).toHaveLength(0);
+  });
+});
+
 describe("favorites", () => {
   const favoriteEvents = () => win.webContents.sentOn<string[]>("favorites-changed");
   const list = () => electron.invoke<string[]>("get-favorites");

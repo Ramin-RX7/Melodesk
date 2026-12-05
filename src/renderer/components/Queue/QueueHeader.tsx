@@ -7,6 +7,7 @@ type QueueHeaderProps = {
   totalSongs: number;
   totalDuration: number;
   onClear: () => void;
+  onSaveAsPlaylist: () => void;
   scrollToCurrent: () => void;
   isCustomOrder: boolean;
 };
@@ -15,6 +16,7 @@ export function QueueHeader({
   totalSongs,
   totalDuration,
   onClear,
+  onSaveAsPlaylist,
   scrollToCurrent,
   isCustomOrder,
 }: QueueHeaderProps) {
@@ -51,11 +53,10 @@ export function QueueHeader({
           </span>
         )}
       </div>
-      <div>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: "10px" }}>
         <button
           onClick={scrollToCurrent}
           style={{
-            marginRight: "10px",
             background: colors.bgControl,
             border: `1px solid ${colors.borderSubtle}`,
             color: colors.textPrimary,
@@ -66,6 +67,21 @@ export function QueueHeader({
           }}
         >
           Go to current
+        </button>
+        <button
+          onClick={onSaveAsPlaylist}
+          disabled={totalSongs === 0}
+          style={{
+            background: colors.bgControl,
+            border: `1px solid ${colors.borderSubtle}`,
+            color: totalSongs ? colors.textPrimary : colors.textDim,
+            padding: "6px 12px",
+            borderRadius: "6px",
+            cursor: totalSongs ? "pointer" : "default",
+            fontSize: "12px",
+          }}
+        >
+          Save Queue as Playlist
         </button>
         <button
           onClick={onClear}

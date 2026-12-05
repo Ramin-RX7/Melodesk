@@ -16,6 +16,7 @@ const renderQueue = (
   const handlers = {
     onPlayTrack: vi.fn(),
     onClearQueue: vi.fn(),
+    onSaveAsPlaylist: vi.fn(),
     onRemoveFromQueue: vi.fn(),
     onMoveInQueue: vi.fn(),
   };

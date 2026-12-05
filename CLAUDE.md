@@ -561,12 +561,13 @@ src/
 │       ├── PlaybackBar.tsx          # Bottom control bar — track info, play controls, progress, volume, repeat/shuffle, lyrics/queue
 │       │
 │       ├── Queue/
-│       │   ├── QueueView.tsx        # Full queue list (virtualized, drag to reorder) with header and clear button
+│       │   ├── QueueView.tsx        # Full queue list (virtualized, drag to reorder) with clear and save controls
 │       │   ├── QueueItem.tsx        # Single queue row — number, title, artist, duration, remove button
 │       │   └── QueueHeader.tsx      # Queue stats (count, total duration), "Custom order" label, controls
 │       │
 │       ├── PlaylistView.tsx         # Playlist page — create, view, edit, add/remove songs, drag-reorder, sort
 │       ├── SongDetailsView.tsx      # Full-screen detail — metadata, editable tags (MP3), album art, lyrics, add-to-playlist
+│       ├── PlaylistNameDialog.tsx   # Shared name form for creating a playlist or saving the queue
 │       ├── LyricsDialog.tsx         # Embedded lyrics viewer, LRCLIB matches and MP3 lyrics editor
 │       └── SettingsView.tsx         # Settings page — sections: Appearance, Playback, Equalizer, Startup, Home,
 │                                    #   Library & Browsing, Keyboard Shortcuts, Library Folders
@@ -582,7 +583,8 @@ src/
     │   ├── configHandlers.ts        # get-config, update-config (re-inits watcher when libraryPaths change)
     │   ├── metadataHandlers.ts      # get-metadata (incl. hash), write-metadata (node-id3; library MP3s only)
     │   ├── lyricsHandlers.ts        # get-lyrics-state, fetch-lyrics, save-lyrics (library MP3s only)
-    │   ├── playlistHandlers.ts      # get-playlists, get-playlist, create-playlist, update-playlist, delete-playlist,
+    │   ├── playlistHandlers.ts      # get-playlists, get-playlist, create-playlist, save-queue-as-playlist,
+    │   │                            #   update-playlist, delete-playlist,
     │   │                            #   add-songs-to-playlist (duplicate dialog), remove-playlist-duplicates (confirm);
     │   │                            #   broadcasts playlists-changed; loadPlaylistFile() repairs damaged files
     │   │                            # get-favorites, set-favorite, broadcasts favorites-changed
@@ -735,6 +737,7 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - **Playing songs from lists:** every song list plays on **double-click** when `config.doubleClickToPlay` (default `true`), else on single click: `onClick={() => !doubleClickToPlay && play()}` plus `onDoubleClick={() => doubleClickToPlay && play()}`. Pass the visible list as the queue (`handleFileSelect(song, list)` / `playTrack(song, list)`). The **Queue** page is the one exception: a single click there plays.
 - **Long lists are virtualized:** any list or card grid that can hold the whole library renders through `<VirtualGrid>` (or `useVirtualGrid` when the parent needs `scrollToItem`, like the Queue). It scrolls with the page's own scroll area, so `onScrollRef` and Back keep working. Keep `estimateRowHeight` accurate (a function of the column width for square-cover cards): a wrong estimate makes the scroll position jump and Back land a row off. Card heights live next to the cards (`SONG_CARD_HEIGHT`, `GROUP_CARD_HEIGHT`), so update them when a card's layout changes. List thumbnails use `loading="lazy"`.
 - **Adding songs to a playlist always goes through `window.api.addSongsToPlaylist(id, paths)`**, never `updatePlaylist` with a hand-built list. The main process asks about duplicates (add anyway / skip / cancel) and reports the result with a toast. Playlist changes are broadcast as `playlists-changed`, so open playlist pages reload by themselves.
+- **Save Queue as Playlist** snapshots the entire active queue when the naming dialog opens, previews the entries that will be skipped, and creates a playlist in one `window.api.saveQueueAsPlaylist(name, paths)` call. The main process revalidates library membership before writing and keeps the order and repeats.
 - **Favorites** is a built-in playlist whose membership changes through `window.api.setFavorite(path, favorited)`. Its dedicated playback bar and song menu actions share membership via `favorites-changed`. The usual playlist pickers list user playlists.
 - **Artists:** use `artistsOf(song)` from `utils/metadata.ts` (never `metadata.artists` directly) for grouping and navigation. Songs without an artist tag belong to `UNKNOWN_ARTIST`, a special group listed last, without bio or picture editing. Album links are only offered for songs that have an album.
 - **Forms that edit saved data** (e.g. the artist bio) must cancel and reset when the user navigates away or the subject changes, so a draft is never saved onto the wrong item.

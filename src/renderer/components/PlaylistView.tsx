@@ -18,6 +18,7 @@ import {
 } from "react-icons/io5";
 import { colors } from "../theme/colors";
 import { VirtualGrid } from "./VirtualGrid";
+import { PlaylistNameDialog } from "./PlaylistNameDialog";
 
 const RECENTLY_PLAYED_ID = "__recently_played__";
 const MOST_PLAYED_ID = "__most_played__";
@@ -140,7 +141,6 @@ export function PlaylistView({
   const selectedPlaylist = allPlaylists.find((p) => p.id === selectedPlaylistId) ?? null;
   const isFixed = selectedPlaylist?.isFixed ?? false;
   const [isCreating, setIsCreating] = useState(false);
-  const [newPlaylistName, setNewPlaylistName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [listSearchQuery, setListSearchQuery] = useState(initialSearch ?? "");
   const [isAddingSongs, setIsAddingSongs] = useState(false);
@@ -205,16 +205,11 @@ export function PlaylistView({
     }
   };
 
-  const handleCreatePlaylist = async () => {
-    if (!newPlaylistName.trim()) return;
-    try {
-      const newPlaylist = await window.api.createPlaylist(newPlaylistName.trim());
-      setPlaylists([newPlaylist, ...playlists]);
-      setNewPlaylistName("");
-      setIsCreating(false);
-    } catch (error) {
-      console.error("Failed to create playlist:", error);
-    }
+  const handleCreatePlaylist = async (name: string) => {
+    const playlist = await window.api.createPlaylist(name);
+    if (!playlist) return "The playlist couldn't be saved. Try again.";
+    setPlaylists((current) => [playlist, ...current.filter(({ id }) => id !== playlist.id)]);
+    setIsCreating(false);
   };
 
   const handleDeletePlaylist = async (id: string, e: React.MouseEvent) => {
@@ -1216,83 +1211,13 @@ export function PlaylistView({
       </div>
 
       {isCreating && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: colors.overlay80,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: colors.bgControl,
-              padding: "30px",
-              borderRadius: "12px",
-              width: "400px",
-              border: `1px solid ${colors.border}`,
-            }}
-          >
-            <h3 style={{ margin: "0 0 20px 0" }}>Create New Playlist</h3>
-            <input
-              autoFocus
-              type="text"
-              placeholder="Playlist name"
-              value={newPlaylistName}
-              onChange={(e) => setNewPlaylistName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleCreatePlaylist()}
-              style={{
-                width: "100%",
-                backgroundColor: colors.bgInput,
-                border: `1px solid ${colors.border}`,
-                borderRadius: "8px",
-                padding: "12px",
-                color: colors.textPrimary,
-                marginBottom: "20px",
-                outline: "none",
-              }}
-            />
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
-              <button
-                onClick={() => {
-                  setIsCreating(false);
-                  setNewPlaylistName("");
-                }}
-                style={{
-                  background: "none",
-                  border: `1px solid ${colors.textFaint}`,
-                  color: colors.textPrimary,
-                  padding: "8px 20px",
-                  borderRadius: "20px",
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCreatePlaylist}
-                disabled={!newPlaylistName.trim()}
-                style={{
-                  backgroundColor: themeColor,
-                  color: colors.textPrimary,
-                  border: "none",
-                  padding: "8px 20px",
-                  borderRadius: "20px",
-                  cursor: newPlaylistName.trim() ? "pointer" : "not-allowed",
-                  opacity: newPlaylistName.trim() ? 1 : 0.5,
-                }}
-              >
-                Create
-              </button>
-            </div>
-          </div>
-        </div>
+        <PlaylistNameDialog
+          title="Create New Playlist"
+          submitLabel="Create"
+          themeColor={themeColor}
+          onCancel={() => setIsCreating(false)}
+          onSave={handleCreatePlaylist}
+        />
       )}
     </div>
   );

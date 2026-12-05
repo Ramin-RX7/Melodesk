@@ -177,6 +177,11 @@ export interface Playlist {
   isFixed?: boolean;
 }
 
+export type SaveQueueResult =
+  | { status: "saved"; playlist: Playlist }
+  | { status: "library-changed"; unavailablePaths: string[] }
+  | { status: "invalid" | "write-failed" };
+
 export interface PlayRecord {
   hash: string;
   timestamp: number;
@@ -225,7 +230,8 @@ declare global {
       getPathForFile: (file: File) => string;
       getPlaylists: () => Promise<Playlist[]>;
       getPlaylist: (id: string) => Promise<Playlist | null>;
-      createPlaylist: (name: string) => Promise<Playlist>;
+      createPlaylist: (name: string) => Promise<Playlist | null>;
+      saveQueueAsPlaylist: (name: string, paths: string[]) => Promise<SaveQueueResult>;
       updatePlaylist: (
         id: string,
         data: Partial<

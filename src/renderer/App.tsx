@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { HomeDetailKey, HomeView } from "./components/HomeView/HomeView";
 import { PlaylistView } from "./components/PlaylistView";
+import { PlaylistNameDialog } from "./components/PlaylistNameDialog";
 import { SettingsView } from "./components/SettingsView";
 import { SongDetailsView } from "./components/SongDetailsView";
 import { PlaybackBar } from "./components/PlaybackBar";
@@ -119,6 +120,10 @@ export default function App() {
   // Controlled open playlist (replaces playlistToOpen)
   const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(null);
   const [playlistsGlobalSearch, setPlaylistsGlobalSearch] = useState("");
+  const [queuePlaylistDraft, setQueuePlaylistDraft] = useState<{
+    paths: string[];
+    unavailablePaths: ReadonlySet<string>;
+  }>();
   // Home's "Show all" page, if one is open (part of navigation history like any page).
   const [homeDetail, setHomeDetail] = useState<HomeDetailKey | null>(null);
 
@@ -524,6 +529,42 @@ export default function App() {
 
   const handlePlaylistClose = () => handleGoBack();
 
+  const openQueuePlaylistDialog = () => {
+    if (activeQueue.length) {
+      setQueuePlaylistDraft({
+        paths: activeQueue.map((track) => track.path),
+        unavailablePaths: new Set(),
+      });
+    }
+  };
+
+  const libraryTrackPaths = queuePlaylistDraft
+    ? new Set(
+        allTracks.filter((track) => track.isMedia && !track.isDirectory).map((track) => track.path),
+      )
+    : undefined;
+  const playlistPaths =
+    queuePlaylistDraft?.paths.filter(
+      (path) => libraryTrackPaths?.has(path) && !queuePlaylistDraft.unavailablePaths.has(path),
+    ) ?? [];
+  const skippedCount = (queuePlaylistDraft?.paths.length ?? 0) - playlistPaths.length;
+  const saveQueuePlaylist = async (name: string) => {
+    const result = await window.api.saveQueueAsPlaylist(name, playlistPaths);
+    if (result.status === "library-changed") {
+      setQueuePlaylistDraft(
+        (draft) =>
+          draft && {
+            ...draft,
+            unavailablePaths: new Set([...draft.unavailablePaths, ...result.unavailablePaths]),
+          },
+      );
+      return "The library changed. Review the updated track count before saving.";
+    }
+    if (result.status !== "saved") return "The playlist couldn't be saved. Try again.";
+    setQueuePlaylistDraft(undefined);
+    showToast({ level: "success", message: `Saved "${result.playlist.name}" to Playlists.` });
+  };
+
   const handleGlobalSearchNavigate = (target: GlobalSearchNavTarget) => {
     pushNav();
     const tabName = target.tab as Exclude<Page, "details" | "queue" | "settings">;
@@ -788,6 +829,7 @@ export default function App() {
                 return (
                   <QueueView
                     queue={activeQueue}
+                    onSaveAsPlaylist={openQueuePlaylistDialog}
                     currentIndex={currentIndex}
                     themeColor={themeColor}
                     onPlayTrack={(track, index) => playTrack(track, undefined, index)}
@@ -899,6 +941,17 @@ export default function App() {
         onError={handleAudioError}
       />
 
+      {queuePlaylistDraft && (
+        <PlaylistNameDialog
+          title="Save Queue as Playlist"
+          submitLabel="Save Playlist"
+          themeColor={themeColor}
+          summary={`${playlistPaths.length} ${playlistPaths.length === 1 ? "track" : "tracks"} to save.${skippedCount ? ` ${skippedCount} ${skippedCount === 1 ? "track" : "tracks"} will be skipped because they aren’t in the library.` : ""}`}
+          canSave={playlistPaths.length > 0}
+          onCancel={() => setQueuePlaylistDraft(undefined)}
+          onSave={saveQueuePlaylist}
+        />
+      )}
       <Toasts toasts={toasts} themeColor={themeColor} onDismiss={dismissToast} />
       <ConfirmDialog question={question} themeColor={themeColor} onAnswer={answerQuestion} />
     </div>
