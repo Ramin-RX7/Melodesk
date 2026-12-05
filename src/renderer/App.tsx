@@ -139,26 +139,28 @@ export default function App() {
   const audioPlayerState = useAudioPlayer(config, setConfig);
   const {
     audioRef,
+    primaryAudioRef,
+    bindAudio,
+    transport,
 
     isPlaying,
     duration,
 
     setDuration,
-    setIsPlaying,
 
     togglePlay,
+    togglePlayFromSpace,
 
     handleSeek,
     seekForward,
     seekBackward,
 
-    handleLoadedMetadata,
     previewVolume,
     commitVolume,
   } = audioPlayerState;
 
   // Insert the Web Audio equalizer between the <audio> element and the speakers.
-  useEqualizer(audioRef, config);
+  useEqualizer(primaryAudioRef, config);
 
   // Queue and Playback States
   const queueState = useQueue(currentTrack);
@@ -194,15 +196,11 @@ export default function App() {
     handleShufflePlay,
     handleNext,
     handlePrevious,
-    handleEnded,
     handleDrop,
     playNext,
     playNextAndPlay,
     playNextMultiple,
     handleRemoveFromQueue,
-    handleAudioError,
-    handleAudioPlay,
-    handleAudioPlaying,
     relocateCurrent,
   } = usePlaybackController({
     config,
@@ -243,14 +241,15 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allTracks]);
 
-  usePlaybackPositionSaver(audioRef, config?.restoreSession ?? false);
+  usePlaybackPositionSaver(audioRef, config?.restoreSession ?? false, transport);
 
   // Record plays once enough of a song has actually been listened to
-  usePlayTracker(audioRef, currentTrack, config?.playCountThresholdPercent ?? 50);
+  usePlayTracker(audioRef, currentTrack, config?.playCountThresholdPercent ?? 50, transport);
 
   // Keyboard Controls
   useKeyboardControls({
     togglePlay,
+    togglePlayFromSpace,
     handleNext,
     handlePrevious,
     seekForward,
@@ -898,6 +897,7 @@ export default function App() {
                 : undefined
             }
             audioRef={audioRef}
+            transport={transport}
             duration={duration}
             onSeek={handleSeek}
             onShowDetails={() => {
@@ -930,16 +930,7 @@ export default function App() {
         </>
       )}
 
-      <audio
-        ref={audioRef}
-        crossOrigin="anonymous"
-        onLoadedMetadata={handleLoadedMetadata}
-        onPlay={handleAudioPlay}
-        onPlaying={handleAudioPlaying}
-        onPause={() => setIsPlaying(false)}
-        onEnded={handleEnded}
-        onError={handleAudioError}
-      />
+      <audio ref={bindAudio} crossOrigin="anonymous" />
 
       {queuePlaylistDraft && (
         <PlaylistNameDialog

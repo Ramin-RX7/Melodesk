@@ -1,5 +1,6 @@
 import React from "react";
 import { useAudioTime } from "../../hooks/useAudioTime";
+import type { PlaybackTransport } from "../../hooks/playbackTransport";
 import { FileItem } from "../types";
 import { colors } from "../theme/colors";
 import {
@@ -27,6 +28,7 @@ interface PlaybackBarProps {
   currentTrack?: FileItem;
   /** The player's <audio> element; the bar reads the playback position from it. */
   audioRef: React.RefObject<HTMLAudioElement | null>;
+  transport?: PlaybackTransport;
   duration: number;
   onSeek: (time: number) => void;
   onShowDetails: () => void;
@@ -56,6 +58,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
   onTogglePlay,
   currentTrack,
   audioRef,
+  transport,
   duration,
   onSeek,
   onShowDetails,
@@ -77,7 +80,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
   onContextMenu,
 }) => {
   const favoriteLabel = isFavorite ? "Remove from Favorites" : "Add to Favorites";
-  const currentTime = useAudioTime(audioRef);
+  const currentTime = useAudioTime(audioRef, transport);
   const [localTime, setLocalTime] = React.useState(currentTime);
   const isDragging = React.useRef(false);
 

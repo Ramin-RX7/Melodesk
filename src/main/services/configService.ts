@@ -3,6 +3,7 @@ import path from "path";
 
 import { UserConfig } from "../../renderer/types";
 import { DEFAULT_KEYBINDINGS } from "../../utils/keybindings";
+import { normalizeTransitionSettings } from "../../utils/playbackSettings";
 import { readJson, writeJson } from "./jsonStore";
 
 const CONFIG_PATH = path.join(app.getPath("userData"), "config.json");
@@ -13,6 +14,7 @@ const DEFAULT_CONFIG: UserConfig = {
   minSongsForAlbum: 3,
   themeColor: "#1db954",
   volume: 0.5,
+  ...normalizeTransitionSettings({}),
   removeCurrentSongBehavior: "play-next",
   restoreSession: true,
   searchResultsPerCategory: 4,
@@ -32,6 +34,7 @@ export const getConfig = (): UserConfig => {
   return {
     ...DEFAULT_CONFIG,
     ...parsed,
+    ...normalizeTransitionSettings(parsed),
     // Deep-merge `appearance` so a saved config that predates it (or lacks a
     // sub-field) still fills in from defaults.
     appearance: { ...DEFAULT_CONFIG.appearance, ...(parsed.appearance ?? {}) },

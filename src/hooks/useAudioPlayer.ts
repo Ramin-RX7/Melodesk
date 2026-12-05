@@ -1,11 +1,26 @@
-import { useRef, useState, useEffect } from "react";
+import { useCallback, useRef, useState, useEffect } from "react";
 
 import { UserConfig } from "../renderer/types";
+import { PlaybackTransport } from "./playbackTransport";
 
 const SEEK_AMOUNT = 5;
 
 export function useAudioPlayer(config: UserConfig | null, setConfig: (config: UserConfig) => void) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const primaryAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [transport] = useState(() => new PlaybackTransport(audioRef));
+  const playRequest = useRef(0);
+  const bindAudio = useCallback(
+    (element: HTMLAudioElement | null) => {
+      primaryAudioRef.current = element;
+      if (element) transport.bind(element);
+      else {
+        transport.dispose();
+        audioRef.current = null;
+      }
+    },
+    [transport],
+  );
 
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -18,58 +33,66 @@ export function useAudioPlayer(config: UserConfig | null, setConfig: (config: Us
   // rejection means nothing is playing; load failures are reported via the element's error event.
   const startPlayback = () => {
     if (!audioRef.current) return;
+    const request = ++playRequest.current;
     setIsPlaying(true);
-    audioRef.current.play().catch((error) => {
-      if (error?.name !== "AbortError") setIsPlaying(false);
+    transport.play(config?.gaplessPlayback === true).catch((error) => {
+      if (playRequest.current === request && error?.name !== "AbortError") setIsPlaying(false);
     });
+  };
+
+  const pausePlayback = () => {
+    playRequest.current++;
+    transport.pause();
+    setIsPlaying(false);
   };
 
   const togglePlay = () => {
     if (!audioRef.current) return;
 
     if (isPlaying) {
-      audioRef.current.pause();
-      setIsPlaying(false);
+      pausePlayback();
     } else {
       startPlayback();
     }
   };
 
+  const togglePlayFromSpace = () => {
+    if (isPlaying && config?.pauseFadeMs)
+      transport.pauseWithFade(config.pauseFadeMs, pausePlayback);
+    else togglePlay();
+  };
+
   const handleSeek = (time: number) => {
     if (!audioRef.current) return;
 
-    audioRef.current.currentTime = time;
+    transport.seek(time);
   };
 
   const seekForward = () => {
     if (!audioRef.current) return;
 
-    handleSeek(
-      Math.min(audioRef.current.duration || 0, audioRef.current.currentTime + SEEK_AMOUNT),
-    );
+    handleSeek(Math.min(transport.duration || 0, transport.time + SEEK_AMOUNT));
   };
 
   const seekBackward = () => {
     if (!audioRef.current) return;
 
-    handleSeek(Math.max(0, audioRef.current.currentTime - SEEK_AMOUNT));
+    handleSeek(Math.max(0, transport.time - SEEK_AMOUNT));
   };
 
-  const handleLoadedMetadata = () => {
+  const handleLoadedMetadata = useCallback(() => {
     if (!audioRef.current) return;
 
-    const audioDuration = audioRef.current.duration;
+    const audioDuration = transport.duration;
 
     if (isFinite(audioDuration) && audioDuration > 0) {
       setDuration(audioDuration);
     }
-  };
+  }, [transport]);
 
   // While the volume slider moves: change what you hear, without saving anything.
   const previewVolume = (newVolume: number) => {
-    if (audioRef.current) {
-      audioRef.current.volume = newVolume;
-    }
+    transport.setVolume(newVolume);
   };
 
   // When the slider is released: save the volume (one config write per adjustment).
@@ -83,13 +106,24 @@ export function useAudioPlayer(config: UserConfig | null, setConfig: (config: Us
 
   const savedVolume = config?.volume;
   useEffect(() => {
-    if (savedVolume !== undefined && audioRef.current) {
-      audioRef.current.volume = savedVolume;
-    }
-  }, [savedVolume]);
+    if (savedVolume !== undefined) transport.setVolume(savedVolume);
+  }, [savedVolume, transport]);
+
+  useEffect(() => {
+    const paused = () => setIsPlaying(false);
+    transport.events.addEventListener("pause", paused);
+    transport.events.addEventListener("loadedmetadata", handleLoadedMetadata);
+    return () => {
+      transport.events.removeEventListener("pause", paused);
+      transport.events.removeEventListener("loadedmetadata", handleLoadedMetadata);
+    };
+  }, [handleLoadedMetadata, transport]);
 
   return {
     audioRef,
+    primaryAudioRef,
+    bindAudio,
+    transport,
 
     isPlaying,
     duration,
@@ -98,7 +132,9 @@ export function useAudioPlayer(config: UserConfig | null, setConfig: (config: Us
     setIsPlaying,
 
     startPlayback,
+    pausePlayback,
     togglePlay,
+    togglePlayFromSpace,
 
     handleSeek,
     seekForward,

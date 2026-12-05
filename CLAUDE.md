@@ -291,9 +291,9 @@ The whole library is sent to the renderer in one message after each scan. That's
 ### Playback pipeline (renderer)
 
 - A single `<audio>` element lives at the bottom of `App.tsx`. Its `src` is `media://<encodeURIComponent(path with forward slashes)>`.
-- `useAudioPlayer` owns play/pause, duration, seek and volume.
+- `useAudioPlayer` owns play/pause, duration, seek and volume. `playbackTransport.ts` routes playback through the shared equalizer, publishes one playback clock, and handles crossfade, gapless scheduling and Space-triggered fade on pause.
   - **Volume:** `previewVolume` while the slider moves (sets the element only), then `commitVolume` on release (pointer-up / key-up), which writes config once.
-  - **Playback position is deliberately not app state.** `useAudioTime(audioRef)` subscribes to the element and is used only by `PlaybackBar`, so `App` doesn't re-render about 4 times a second during playback. Never add per-`timeupdate` state to `App` or the playback hooks; read `audioRef.current.currentTime` when you need the position once.
+  - **Playback position is deliberately not app state.** `useAudioTime` subscribes to the shared playback clock and is used only by `PlaybackBar`. Never add per-`timeupdate` state to `App` or the controller. Read `transport.time` when you need the position once.
 - `useQueue` owns `queue`, `shuffledQueue`, `currentIndex`, `isShuffle` and `repeatMode`. `activeQueue` is whichever list is in use.
 - `usePlaybackController` coordinates the two: `playTrack`, next/prev, `handleEnded` (repeat logic), play-next / play-next-multiple, remove-from-queue, shuffle-play, and drag-and-drop of files onto the window.
   - **`playTrack(track, list)`** makes `list` the queue. Without shuffle it plays `track` at its position. With shuffle, `track` plays **first** and the rest of the list follows in random order.
@@ -470,6 +470,7 @@ src/
 │
 ├── hooks/                           # React hooks (state + lifecycle only, no UI)
 │   ├── useAudioPlayer.ts            # HTML5 audio element state (play/pause, seek, duration, volume preview/commit)
+│   ├── playbackTransport.ts         # Active stream/buffer clock, shared audio routing and fades
 │   ├── useAudioTime.ts              # Playback position from the <audio> element (used only by PlaybackBar)
 │   ├── usePlaybackPosition.ts       # usePlaybackPositionSaver: saves the position into the session for restore
 │   ├── useArtistPictures.ts         # All custom artist pictures in one IPC call (+ local update after edits)
@@ -739,6 +740,7 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - **Adding songs to a playlist always goes through `window.api.addSongsToPlaylist(id, paths)`**, never `updatePlaylist` with a hand-built list. The main process asks about duplicates (add anyway / skip / cancel) and reports the result with a toast. Playlist changes are broadcast as `playlists-changed`, so open playlist pages reload by themselves.
 - **Save Queue as Playlist** snapshots the entire active queue when the naming dialog opens, previews the entries that will be skipped, and creates a playlist in one `window.api.saveQueueAsPlaylist(name, paths)` call. The main process revalidates library membership before writing and keeps the order and repeats.
 - **Favorites** is a built-in playlist whose membership changes through `window.api.setFavorite(path, favorited)`. Its dedicated playback bar and song menu actions share membership via `favorites-changed`. The usual playlist pickers list user playlists.
+- **Playback transitions:** `gaplessPlayback`, `crossfadeSeconds` and `pauseFadeMs` are normalized by `utils/playbackSettings.ts`. Zero disables either duration setting. Gapless and Crossfade are exclusive. `utils/gaplessAudio.ts` verifies sample lengths for PCM WAV, FLAC and tagged MP3 before scheduling a gapless boundary.
 - **Artists:** use `artistsOf(song)` from `utils/metadata.ts` (never `metadata.artists` directly) for grouping and navigation. Songs without an artist tag belong to `UNKNOWN_ARTIST`, a special group listed last, without bio or picture editing. Album links are only offered for songs that have an album.
 - **Forms that edit saved data** (e.g. the artist bio) must cancel and reset when the user navigates away or the subject changes, so a draft is never saved onto the wrong item.
 - Some types are re-declared locally on the main side (`Playlist` in `playlistHandlers.ts`, `ArtistInfo` in `artistHandlers.ts`). If you change a shape, update those copies too.

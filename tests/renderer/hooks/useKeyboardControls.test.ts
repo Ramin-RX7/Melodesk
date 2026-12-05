@@ -37,6 +37,22 @@ beforeEach(() => {
 });
 
 describe("useKeyboardControls", () => {
+  it("uses the fade-capable callback only for the Space playback shortcut", () => {
+    const togglePlayFromSpace = vi.fn();
+    renderHook(() =>
+      useKeyboardControls({
+        ...h,
+        togglePlayFromSpace,
+        keybindings: { ...DEFAULT_KEYBINDINGS, togglePlay: [{ code: "Space" }, { code: "KeyK" }] },
+      }),
+    );
+    press("Space");
+    press("Space", { repeat: true });
+    press("KeyK");
+    expect(togglePlayFromSpace).toHaveBeenCalledOnce();
+    expect(h.togglePlay).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["Space", "togglePlay"],
     ["PageDown", "handleNext"],

@@ -4,7 +4,9 @@ import { EQ_FREQUENCIES, FLAT, normalizeBands } from "../utils/equalizer";
 
 type EqGraph = {
   ctx: AudioContext;
-  source: MediaElementAudioSourceNode;
+  input: BiquadFilterNode;
+  output: GainNode;
+  streams: WeakMap<HTMLMediaElement, GainNode>;
   filters: BiquadFilterNode[];
 };
 
@@ -13,7 +15,7 @@ type EqGraph = {
 // createMediaElementSource throws if called twice on the same element.
 const graphs = new WeakMap<HTMLMediaElement, EqGraph>();
 
-function buildGraph(el: HTMLMediaElement): EqGraph {
+export function getPlaybackGraph(el: HTMLMediaElement): EqGraph {
   const existing = graphs.get(el);
   if (existing) return existing;
 
@@ -21,7 +23,6 @@ function buildGraph(el: HTMLMediaElement): EqGraph {
     window.AudioContext ||
     (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new Ctor();
-  const source = ctx.createMediaElementSource(el);
 
   // One peaking filter per band, chained in series:
   // source -> f[0] -> f[1] -> ... -> f[n] -> destination
@@ -34,15 +35,27 @@ function buildGraph(el: HTMLMediaElement): EqGraph {
     return f;
   });
 
-  source.connect(filters[0]);
   for (let i = 0; i < filters.length - 1; i++) {
     filters[i].connect(filters[i + 1]);
   }
-  filters[filters.length - 1].connect(ctx.destination);
+  const output = ctx.createGain();
+  filters[filters.length - 1].connect(output);
+  output.connect(ctx.destination);
 
-  const graph: EqGraph = { ctx, source, filters };
+  const graph: EqGraph = { ctx, input: filters[0], output, streams: new WeakMap(), filters };
+  connectPlaybackStream(graph, el);
   graphs.set(el, graph);
   return graph;
+}
+
+export function connectPlaybackStream(graph: EqGraph, element: HTMLMediaElement) {
+  const existing = graph.streams.get(element);
+  if (existing) return existing;
+  const gain = graph.ctx.createGain();
+  graph.ctx.createMediaElementSource(element).connect(gain);
+  gain.connect(graph.input);
+  graph.streams.set(element, gain);
+  return gain;
 }
 
 /**
@@ -65,7 +78,7 @@ export function useEqualizer(
     const el = audioRef.current;
     if (!el) return;
 
-    const graph = buildGraph(el);
+    const graph = getPlaybackGraph(el);
 
     const onPlay = () => {
       if (graph.ctx.state === "suspended") graph.ctx.resume().catch(() => {});

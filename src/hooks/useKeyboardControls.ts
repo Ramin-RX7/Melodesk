@@ -11,6 +11,7 @@ import {
 
 type Params = {
   togglePlay: () => void;
+  togglePlayFromSpace?: () => void;
   handleNext: () => void;
   handlePrevious: () => void;
   seekForward: () => void;
@@ -44,7 +45,14 @@ export function useKeyboardControls(params: Params) {
 
       const actions: { id: KeyboardActionId; run: () => void }[] = [
         { id: "focusSearch", run: () => p.focusSearch?.() },
-        { id: "togglePlay", run: () => p.togglePlay() },
+        {
+          id: "togglePlay",
+          run: () => {
+            if (event.code === "Space" && p.togglePlayFromSpace) {
+              if (!event.repeat) p.togglePlayFromSpace();
+            } else p.togglePlay();
+          },
+        },
         { id: "nextTrack", run: () => p.handleNext() },
         { id: "previousTrack", run: () => p.handlePrevious() },
         { id: "seekForward", run: () => p.seekForward() },

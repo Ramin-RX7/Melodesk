@@ -1,4 +1,5 @@
 import { RefObject, useEffect } from "react";
+import type { PlaybackTransport } from "./playbackTransport";
 
 const SAVE_INTERVAL_MS = 10_000;
 
@@ -7,16 +8,19 @@ const SAVE_INTERVAL_MS = 10_000;
 export function usePlaybackPositionSaver(
   audioRef: RefObject<HTMLAudioElement | null>,
   enabled: boolean,
+  transport?: PlaybackTransport,
 ) {
   useEffect(() => {
-    const audio = audioRef.current;
+    const audio = transport?.events ?? audioRef.current;
     if (!audio || !enabled) return;
 
     const save = () => {
-      if (audio.getAttribute("src")) window.api.savePlaybackPosition(audio.currentTime || 0);
+      if (transport?.path ?? audioRef.current?.getAttribute("src")) {
+        window.api.savePlaybackPosition(transport?.time ?? (audioRef.current?.currentTime || 0));
+      }
     };
     const interval = setInterval(() => {
-      if (!audio.paused) save();
+      if (!(transport?.paused ?? audioRef.current?.paused)) save();
     }, SAVE_INTERVAL_MS);
 
     audio.addEventListener("pause", save);
@@ -26,5 +30,5 @@ export function usePlaybackPositionSaver(
       audio.removeEventListener("pause", save);
       window.removeEventListener("beforeunload", save);
     };
-  }, [audioRef, enabled]);
+  }, [audioRef, enabled, transport]);
 }

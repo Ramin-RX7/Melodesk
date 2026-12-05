@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { AppNotification, FileItem, UserConfig } from "../renderer/types";
 import { shuffleArray } from "../utils/array";
@@ -37,7 +37,16 @@ export function usePlaybackController({
     resetCustomOrder,
     repeatMode,
   } = queueState;
-  const { audioRef, isPlaying, setDuration, setIsPlaying, startPlayback } = audioState;
+  const {
+    audioRef,
+    transport,
+    isPlaying,
+    setDuration,
+    setIsPlaying,
+    startPlayback,
+    pausePlayback,
+  } = audioState;
+  const [trackOccurrence, setTrackOccurrence] = useState(0);
 
   const playTrack = (track: FileItem, newQueue?: FileItem[], explicitIndex?: number) => {
     setCurrentTrack(track);
@@ -69,8 +78,7 @@ export function usePlaybackController({
     }
 
     if (audioRef.current) {
-      const normalizedPath = track.path.replace(/\\/g, "/");
-      audioRef.current.src = `media://${encodeURIComponent(normalizedPath)}`;
+      transport.load(track.path);
       startPlayback();
     }
   };
@@ -80,10 +88,11 @@ export function usePlaybackController({
   const relocateCurrent = (fromPath: string, toPath: string) => {
     const audio = audioRef.current;
     if (!audio || loadedFilePath() !== fromPath.replace(/\\/g, "/")) return;
+    if (transport.relocateBuffer(toPath)) return;
     const position = audio.currentTime;
     const wasPlaying = !audio.paused;
     audio.dataset.relocating = "true";
-    audio.src = `media://${encodeURIComponent(toPath.replace(/\\/g, "/"))}`;
+    transport.load(toPath);
     audio.addEventListener(
       "loadedmetadata",
       () => {
@@ -95,10 +104,7 @@ export function usePlaybackController({
   };
 
   // Path of the file the <audio> element is loading, or null when no song is loaded.
-  const loadedFilePath = (): string | null => {
-    const src = audioRef.current?.getAttribute("src");
-    return src?.startsWith("media://") ? decodeURIComponent(src.slice("media://".length)) : null;
-  };
+  const loadedFilePath = () => transport.path;
 
   const displayName = (filePath: string) =>
     currentTrack?.path.replace(/\\/g, "/") === filePath
@@ -142,8 +148,9 @@ export function usePlaybackController({
     const filePath = loadedFilePath();
     if (!filePath) return; // src was cleared on purpose
     const wasPlaying = mediaActionsRef.current.isPlaying;
-    setIsPlaying(false);
+    pausePlayback();
     const missing = !(await window.api.fileExists(filePath));
+    if (loadedFilePath() !== filePath) return;
     handleUnplayable(filePath, missing, wasPlaying);
   };
 
@@ -157,9 +164,7 @@ export function usePlaybackController({
 
     const audio = audioRef.current;
     if (!audio || loadedFilePath() !== filePath) return; // another song started meanwhile
-    audio.pause();
-    audio.removeAttribute("src");
-    audio.load();
+    transport.clear();
     setIsPlaying(false);
     handleUnplayable(filePath, true, true);
   };
@@ -185,32 +190,25 @@ export function usePlaybackController({
     else setDuration(0);
 
     if (audioRef.current) {
-      const normalizedPath = firstSong.path.replace(/\\/g, "/");
-      audioRef.current.src = `media://${encodeURIComponent(normalizedPath)}`;
+      transport.load(firstSong.path);
       startPlayback();
     }
   };
 
-  const handleNext = () => {
-    if (activeQueue.length === 0) return;
+  const nextIndex =
+    currentIndex + 1 < activeQueue.length ? currentIndex + 1 : repeatMode === "all" ? 0 : -1;
 
-    let nextIdx = currentIndex + 1;
-    if (nextIdx >= activeQueue.length) {
-      if (repeatMode === "all") {
-        nextIdx = 0;
-      } else {
-        return; // End of queue
-      }
-    }
-    playTrack(activeQueue[nextIdx], undefined, nextIdx);
+  const handleNext = () => {
+    const track = activeQueue[nextIndex];
+    if (track) playTrack(track, undefined, nextIndex);
   };
 
   const handlePrevious = () => {
     if (activeQueue.length === 0) return;
 
     // If more than 3 seconds in, restart track
-    if ((audioRef.current?.currentTime ?? 0) > 3) {
-      if (audioRef.current) audioRef.current.currentTime = 0;
+    if (transport.time > 3) {
+      transport.seek(0);
       return;
     }
 
@@ -228,13 +226,40 @@ export function usePlaybackController({
   const handleEnded = () => {
     if (repeatMode === "one") {
       if (audioRef.current) {
-        audioRef.current.currentTime = 0;
+        transport.seek(0);
         startPlayback();
       }
     } else {
+      if (!activeQueue[nextIndex]) setIsPlaying(false);
       handleNext();
     }
   };
+
+  const transitionIndex = repeatMode === "one" ? currentIndex : nextIndex;
+  const nextTrack = currentIndex >= 0 ? activeQueue[transitionIndex] : undefined;
+  const fadeSeconds =
+    repeatMode === "one" || config?.gaplessPlayback ? 0 : (config?.crossfadeSeconds ?? 0);
+
+  // The next occurrence is recalculated from the same queue that Next and Ended use.
+  // Refresh it before a browser event can commit an obsolete transition after a queue edit.
+  useLayoutEffect(() => {
+    transport.setNext(
+      nextTrack && (config?.gaplessPlayback || fadeSeconds)
+        ? {
+            path: nextTrack.path,
+            key: `${trackOccurrence}:${currentIndex}:${transitionIndex}`,
+            fadeSeconds,
+            advance: () => {
+              setCurrentIndex(transitionIndex);
+              setCurrentTrack(nextTrack);
+              setDuration(transport.duration || nextTrack.metadata?.duration || 0);
+              setIsPlaying(true);
+              setTrackOccurrence((value) => value + 1);
+            },
+          }
+        : undefined,
+    );
+  });
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
@@ -253,8 +278,13 @@ export function usePlaybackController({
   // Latest handlers/state for callbacks that run later (OS media keys, async error handling).
   const latestActions = () => ({
     startPlayback,
+    pausePlayback,
     handleNext,
     handlePrevious,
+    handleEnded,
+    handleAudioPlay,
+    handleAudioPlaying,
+    handleAudioError,
     isPlaying,
     queueLength: activeQueue.length,
   });
@@ -265,10 +295,45 @@ export function usePlaybackController({
     if (!("mediaSession" in navigator)) return;
     const session = navigator.mediaSession;
     session.setActionHandler("play", () => mediaActionsRef.current.startPlayback());
-    session.setActionHandler("pause", () => audioRef.current?.pause());
+    session.setActionHandler("pause", () => mediaActionsRef.current.pausePlayback());
     session.setActionHandler("nexttrack", () => mediaActionsRef.current.handleNext());
     session.setActionHandler("previoustrack", () => mediaActionsRef.current.handlePrevious());
   }, [audioRef]);
+
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    const session = navigator.mediaSession;
+    const syncPosition = () => {
+      const duration = transport.duration;
+      const hasPosition = Boolean(transport.path) && Number.isFinite(duration) && duration > 0;
+      session.playbackState = hasPosition ? (transport.paused ? "paused" : "playing") : "none";
+      if (hasPosition) {
+        session.setPositionState?.({ duration, position: Math.min(duration, transport.time) });
+      } else {
+        session.setPositionState?.();
+      }
+    };
+    const events = ["loadedmetadata", "seeked", "playing", "pause", "ended", "emptied"];
+    events.forEach((event) => transport.events.addEventListener(event, syncPosition));
+    return () =>
+      events.forEach((event) => transport.events.removeEventListener(event, syncPosition));
+  }, [transport]);
+
+  useEffect(() => {
+    const handle = {
+      play: () => void mediaActionsRef.current.handleAudioPlay(),
+      playing: () => mediaActionsRef.current.handleAudioPlaying(),
+      ended: () => mediaActionsRef.current.handleEnded(),
+      error: () => void mediaActionsRef.current.handleAudioError(),
+    };
+    Object.entries(handle).forEach(([event, listener]) =>
+      transport.events.addEventListener(event, listener),
+    );
+    return () =>
+      Object.entries(handle).forEach(([event, listener]) =>
+        transport.events.removeEventListener(event, listener),
+      );
+  }, [transport]);
 
   // Song info shown by the OS: set as soon as the song changes (so it's never stale, even for
   // songs without cover art); the cover is added once it has been read.
@@ -393,10 +458,7 @@ export function usePlaybackController({
     } else {
       setCurrentTrack(null);
       setCurrentIndex(-1);
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.src = "";
-      }
+      transport.clear();
       setIsPlaying(false);
     }
   };

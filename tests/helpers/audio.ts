@@ -69,6 +69,12 @@ export const playTo = (el: HTMLMediaElement, time: number, event = "timeupdate")
 
 class FakeParam {
   value = 0;
+  cancelScheduledValues = vi.fn();
+  cancelAndHoldAtTime = vi.fn();
+  setValueAtTime = vi.fn((value: number, _time: number) => {
+    this.value = value;
+  });
+  linearRampToValueAtTime = vi.fn((_value: number, _time: number) => {});
   setTargetAtTime = vi.fn((value: number) => {
     this.value = value;
   });
@@ -89,6 +95,14 @@ class FakeFilter extends FakeNode {
   gain = new FakeParam();
 }
 
+class FakeBufferSource extends FakeNode {
+  buffer?: AudioBuffer;
+  start = vi.fn();
+  stop = vi.fn();
+  disconnect = vi.fn();
+  onended?: () => void;
+}
+
 export class FakeAudioContext {
   static instances: FakeAudioContext[] = [];
   state: "suspended" | "running" = "suspended";
@@ -96,6 +110,10 @@ export class FakeAudioContext {
   destination = new FakeNode();
   sources: { element: HTMLMediaElement; node: FakeNode }[] = [];
   filters: FakeFilter[] = [];
+  gains: FakeFilter[] = [];
+  buffers: FakeBufferSource[] = [];
+  sampleRate = 48000;
+  decodeAudioData = vi.fn<(data: ArrayBuffer) => Promise<AudioBuffer>>();
   resume = vi.fn(async () => {
     this.state = "running";
   });
@@ -117,6 +135,19 @@ export class FakeAudioContext {
     const filter = new FakeFilter();
     this.filters.push(filter);
     return filter;
+  }
+
+  createGain() {
+    const node = new FakeFilter();
+    node.gain.value = 1;
+    this.gains.push(node);
+    return node;
+  }
+
+  createBufferSource() {
+    const node = new FakeBufferSource();
+    this.buffers.push(node);
+    return node;
   }
 }
 

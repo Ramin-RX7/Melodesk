@@ -54,6 +54,26 @@ describe("SettingsView", () => {
   });
 
   describe("saving options", () => {
+    it("saves the most recent track transition choice together and sends zero to disable fades", async () => {
+      const { user } = renderSettings({ crossfadeSeconds: 2, pauseFadeMs: 250 });
+      await user.click(screen.getByRole("switch", { name: "Gapless playback" }));
+      fireEvent.change(screen.getByRole("slider", { name: "Crossfade" }), {
+        target: { value: "5" },
+      });
+      fireEvent.change(screen.getByRole("slider", { name: "Crossfade" }), {
+        target: { value: "0" },
+      });
+      fireEvent.change(screen.getByRole("slider", { name: "Fade on Pause" }), {
+        target: { value: "0" },
+      });
+      expect(saved()).toEqual([
+        { gaplessPlayback: true, crossfadeSeconds: 0 },
+        { gaplessPlayback: false, crossfadeSeconds: 5 },
+        { crossfadeSeconds: 0 },
+        { pauseFadeMs: 0 },
+      ]);
+    });
+
     it("a switch saves its option and passes the saved settings on", async () => {
       const { user, setConfig } = renderSettings({ doubleClickToPlay: true });
       await user.click(screen.getByRole("switch", { name: "Double-click to play" }));

@@ -225,6 +225,21 @@ describe("config, session and tracker handlers", () => {
     expect((await electron.invoke<{ volume: number }>("get-config")).volume).toBe(0.3);
   });
 
+  it("persists exclusive track transition settings and the independent pause fade", async () => {
+    await electron.invoke("update-config", { crossfadeSeconds: 5, pauseFadeMs: 250 });
+    expect(await electron.invoke("update-config", { gaplessPlayback: true })).toMatchObject({
+      gaplessPlayback: true,
+      crossfadeSeconds: 0,
+      pauseFadeMs: 250,
+    });
+    await electron.invoke("update-config", { crossfadeSeconds: 12 });
+    expect(await electron.invoke("get-config")).toMatchObject({
+      gaplessPlayback: false,
+      crossfadeSeconds: 12,
+      pauseFadeMs: 250,
+    });
+  });
+
   it("saves, reads and clears the session; the position only with a song loaded", async () => {
     electron.send("save-playback-position", 12);
     expect(await electron.invoke("get-session")).toBeNull();

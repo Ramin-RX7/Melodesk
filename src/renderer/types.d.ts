@@ -13,6 +13,9 @@ export interface UserConfig {
   minSongsForAlbum: number;
   themeColor: string;
   volume: number;
+  gaplessPlayback: boolean;
+  crossfadeSeconds: number;
+  pauseFadeMs: number;
   removeCurrentSongBehavior: "prevent" | "play-next";
   restoreSession: boolean;
   searchResultsPerCategory: number;

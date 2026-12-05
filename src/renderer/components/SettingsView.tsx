@@ -296,6 +296,43 @@ export function SettingsView({ config, setConfig, themeColor, confirm }: Props) 
           themeColor={themeColor}
           onChange={(v) => save({ volume: v })}
         />
+        <ToggleRow
+          label="Gapless playback"
+          description="Start the next track as soon as the current one ends. Available for supported FLAC, WAV, and MP3 files. Turning this on sets Crossfade to Off."
+          value={config.gaplessPlayback}
+          themeColor={themeColor}
+          onChange={(enabled) =>
+            save(
+              enabled ? { gaplessPlayback: true, crossfadeSeconds: 0 } : { gaplessPlayback: false },
+            )
+          }
+        />
+        <SliderRow
+          label="Crossfade"
+          description="Overlap tracks during automatic transitions. At 5 seconds, the next track starts about five seconds before the current one ends. A duration above zero turns off Gapless."
+          value={config.crossfadeSeconds}
+          max={12}
+          step={1}
+          format={(value) => (value ? `${value} s` : "Off")}
+          themeColor={themeColor}
+          onChange={(value) =>
+            save(
+              value > 0
+                ? { crossfadeSeconds: value, gaplessPlayback: false }
+                : { crossfadeSeconds: 0 },
+            )
+          }
+        />
+        <SliderRow
+          label="Fade on Pause"
+          description="Fade the volume down before pausing with the Space shortcut. For example, 250 ms gives a quarter-second fade. Other pause controls and resuming act immediately."
+          value={config.pauseFadeMs}
+          max={1000}
+          step={50}
+          format={(value) => (value ? `${value} ms` : "Off")}
+          themeColor={themeColor}
+          onChange={(pauseFadeMs) => save({ pauseFadeMs })}
+        />
         <Row
           label="Removing the current song"
           description="What happens when you remove the currently playing song from the queue"
@@ -638,12 +675,18 @@ function SliderRow({
   value,
   themeColor,
   onChange,
+  max = 1,
+  step = 0.01,
+  format = (value: number) => `${Math.round(value * 100)}%`,
 }: {
   label: string;
   description?: string;
   value: number;
   themeColor: string;
   onChange: (v: number) => void;
+  max?: number;
+  step?: number;
+  format?: (v: number) => string;
 }) {
   return (
     <Row label={label} description={description}>
@@ -652,16 +695,22 @@ function SliderRow({
           type="range"
           aria-label={label}
           min={0}
-          max={1}
-          step={0.01}
+          max={max}
+          step={step}
           value={value}
+          aria-valuetext={format(value)}
           onChange={(e) => onChange(parseFloat(e.target.value))}
           style={{ width: "140px", accentColor: themeColor, cursor: "pointer" }}
         />
         <span
-          style={{ width: "36px", textAlign: "right", color: colors.textMuted, fontSize: "13px" }}
+          style={{
+            minWidth: "48px",
+            textAlign: "right",
+            color: colors.textMuted,
+            fontSize: "13px",
+          }}
         >
-          {Math.round(value * 100)}%
+          {format(value)}
         </span>
       </div>
     </Row>
