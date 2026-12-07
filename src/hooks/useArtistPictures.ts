@@ -1,26 +1,45 @@
 import { useCallback, useEffect, useState } from "react";
 
-// Custom artist pictures by artist name, loaded with a single IPC call (instead of one per card).
-export function useArtistPictures() {
+function useArtworkMap(type: "artist" | "album", enabled: boolean) {
   const [pictures, setPictures] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
-    window.api
-      .getArtistPictures()
-      .then((loaded) => {
-        if (active) setPictures(loaded);
-      })
-      .catch(console.error);
+    let revision = 0;
+    const load = () => {
+      const request = ++revision;
+      const data = type === "artist" ? window.api.getArtistPictures() : window.api.getAlbumCovers();
+      void data
+        .then((loaded) => {
+          if (active && request === revision) setPictures(loaded);
+        })
+        .catch(console.error);
+    };
+    const unsubscribe = window.api.onArtworkChanged(load);
+    load();
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, []);
+  }, [enabled, type]);
 
-  // Keeps the map current after the user picks a new picture for an artist.
-  const setArtistPicture = useCallback((name: string, picture: string) => {
-    setPictures((prev) => ({ ...prev, [name]: picture }));
+  const setPicture = useCallback((name: string, picture?: string) => {
+    setPictures((prev) => {
+      const next = { ...prev };
+      if (picture) next[name] = picture;
+      else delete next[name];
+      return next;
+    });
   }, []);
+  return { pictures, setPicture };
+}
 
-  return { artistPictures: pictures, setArtistPicture };
+export function useArtistPictures(enabled = true) {
+  const { pictures, setPicture } = useArtworkMap("artist", enabled);
+  return { artistPictures: pictures, setArtistPicture: setPicture };
+}
+
+export function useAlbumCovers(enabled: boolean) {
+  return useArtworkMap("album", enabled).pictures;
 }

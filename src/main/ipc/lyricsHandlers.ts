@@ -2,32 +2,14 @@ import { ipcMain } from "electron";
 import fs from "fs/promises";
 import path from "path";
 import type { LyricsFetchResult, LyricsSaveResult, LyricsState } from "../../renderer/types";
-import { getCache } from "../services/cacheService";
-import { getConfig } from "../services/configService";
-import { hashPath } from "../services/hashUtil";
-import { isSameOrInside, isSamePath } from "../services/library/libraryPaths";
 import { getLyricsCooldown, lookupLyrics, normalizeLyricsText } from "../services/lyricsProvider";
+import { findLibraryMp3 } from "../services/library/findLibraryMp3";
 import { readLyricsMetadata } from "../services/metadataService";
 import { fileRevision, replaceMp3Lyrics, serializeTagWrite } from "../services/mp3Lyrics";
 
-async function findTrack(input: unknown) {
-  if (typeof input !== "string" || !path.isAbsolute(input) || input.includes("\0")) return;
-  const track = getCache()[hashPath(input)];
-  if (!track?.isMedia || path.extname(track.path).toLowerCase() !== ".mp3") return;
-  const roots = getConfig().libraryPaths.filter((root) => isSameOrInside(track.path, root));
-  if (!roots.length) return;
-  const realPath = await fs.realpath(track.path);
-  for (const root of roots) {
-    const realRoot = await fs.realpath(root);
-    // A configured folder may itself be a link. The song must still be at the corresponding
-    // location inside that folder, without a symlink redirecting it to a different file.
-    if (isSamePath(realPath, path.join(realRoot, path.relative(root, track.path)))) return track;
-  }
-}
-
 async function readTrack(input: unknown) {
   try {
-    const track = await findTrack(input);
+    const track = await findLibraryMp3(input);
     if (!track) return { status: "unsupported" } as const;
     const stats = await fs.lstat(track.path, { bigint: true });
     if (!stats.isFile()) return { status: "unsupported" } as const;
@@ -54,7 +36,7 @@ async function save(
 ): Promise<LyricsSaveResult> {
   return serializeTagWrite(track.path, async () => {
     try {
-      if (!(await findTrack(track.path))) return { status: "unsupported" };
+      if (!(await findLibraryMp3(track.path))) return { status: "unsupported" };
       const result = await replaceMp3Lyrics(track.path, revision, text);
       if (result.status !== "saved") return result;
       return { status: "saved", track: { ...track, metadata: result.metadata } };

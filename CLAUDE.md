@@ -415,6 +415,7 @@ To test against a throwaway profile without touching the real one, launch with `
 | `tracker/play_counts.json`, `tracker/play_history/YYYY-MM.json` | `services/trackerService.ts`      | Play counts by hash; monthly play logs                                                                                                                                                              |
 | `playlists/<id>.json`                                           | `ipc/playlistHandlers.ts`         | One file per playlist                                                                                                                                                                               |
 | `favorites.json`                                                | `services/favoritesService.ts`    | Favorite song IDs, newest first. Library moves keep the ID, and unavailable songs reappear when they return.                                                                                        |
+| `album_covers.json`                                             | `services/albumCovers.ts`         | Display cover overrides by album title, backed by images in `art_cache/`.                                                                                                                           |
 | `artists/<md5(name)>.json`                                      | `ipc/artistHandlers.ts`           | Artist bio + picture                                                                                                                                                                                |
 | `art_cache/`                                                    | `services/artCacheService.ts`     | Cover art and artist images, named after their content; unused files are cleaned after scans; `.version` marks the one-time conversion                                                              |
 
@@ -568,6 +569,9 @@ src/
 │       │
 │       ├── PlaylistView.tsx         # Playlist page — create, view, edit, add/remove songs, drag-reorder, sort
 │       ├── SongDetailsView.tsx      # Full-screen detail — metadata, editable tags (MP3), album art, lyrics, add-to-playlist
+│       ├── CoverArtDialog.tsx       # Song and album cover preview, per-track selection and save results
+│       ├── ArtistPictureDialog.tsx  # Previews, replaces and resets artist photos
+│       ├── ArtworkDialog.tsx        # Shared modal shell for artwork editors
 │       ├── PlaylistNameDialog.tsx   # Shared name form for creating a playlist or saving the queue
 │       ├── LyricsDialog.tsx         # Embedded lyrics viewer, LRCLIB matches and MP3 lyrics editor
 │       └── SettingsView.tsx         # Settings page — sections: Appearance, Playback, Equalizer, Startup, Home,
@@ -582,6 +586,8 @@ src/
     │   │                            #   (no-overlap rules + replace dialog), refresh-library, file-exists
     │   │                            #   (events: library-scan-status, library-updated)
     │   ├── configHandlers.ts        # get-config, update-config (re-inits watcher when libraryPaths change)
+    │   ├── coverArtHandlers.ts      # get-cover-art-targets, pick-cover-art-image, save-cover-art,
+    │   │                            #   get-album-covers, reset-album-cover, broadcasts artwork-changed
     │   ├── metadataHandlers.ts      # get-metadata (incl. hash), write-metadata (node-id3; library MP3s only)
     │   ├── lyricsHandlers.ts        # get-lyrics-state, fetch-lyrics, save-lyrics (library MP3s only)
     │   ├── playlistHandlers.ts      # get-playlists, get-playlist, create-playlist, save-queue-as-playlist,
@@ -590,7 +596,7 @@ src/
     │   │                            #   broadcasts playlists-changed; loadPlaylistFile() repairs damaged files
     │   │                            # get-favorites, set-favorite, broadcasts favorites-changed
     │   ├── artistHandlers.ts        # get-artist-info, get-artist-pictures (all, by name), update-artist-info,
-    │   │                            #   select-artist-image
+    │   │                            #   select-artist-image, set-artist-picture
     │   ├── menuHandlers.ts          # show-song-context-menu + show-group-context-menu
     │   ├── shellHandlers.ts         # show-file-in-folder, open-external-url (http/https only)
     │   ├── sessionHandlers.ts       # get-session, save-session, clear-session, save-playback-position (send)
@@ -614,6 +620,8 @@ src/
         ├── metadataService.ts       # Tag extraction helpers (artists splitting, extractMetadata); saves album art
         ├── lyricsProvider.ts        # LRCLIB lookup, match confidence and shared cooldown
         ├── mp3Lyrics.ts             # Preserves other frames and audio while updating ID3 lyrics
+        ├── mp3Cover.ts              # Uses the staged ID3 writer to replace embedded front covers
+        ├── albumCovers.ts           # Stores album display overrides in userData/album_covers.json
         ├── hashUtil.ts              # hashPath() — sha1 of the normalized path (cache key; a new song's first id)
         ├── sessionService.ts        # userData/session.json — playback state + window/mini-window bounds
         ├── trackerService.ts        # userData/tracker/ — play_counts.json + monthly play_history
@@ -627,6 +635,7 @@ src/
             │                        #   playlists + session follow them
             ├── libraryPaths.ts      # isSamePath / isSameOrInside (segment-aware, case-insensitive on Windows),
             │                        #   outermostFolders() — library folders never overlap
+            ├── findLibraryMp3.ts    # Resolves cached MP3 paths against the configured library roots
             └── mediaUtils.ts        # isMediaFile() — supported extensions
 ```
 
@@ -740,6 +749,7 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - **Adding songs to a playlist always goes through `window.api.addSongsToPlaylist(id, paths)`**, never `updatePlaylist` with a hand-built list. The main process asks about duplicates (add anyway / skip / cancel) and reports the result with a toast. Playlist changes are broadcast as `playlists-changed`, so open playlist pages reload by themselves.
 - **Save Queue as Playlist** snapshots the entire active queue when the naming dialog opens, previews the entries that will be skipped, and creates a playlist in one `window.api.saveQueueAsPlaylist(name, paths)` call. The main process revalidates library membership before writing and keeps the order and repeats.
 - **Favorites** is a built-in playlist whose membership changes through `window.api.setFavorite(path, favorited)`. Its dedicated playback bar and song menu actions share membership via `favorites-changed`. The usual playlist pickers list user playlists.
+- **Artwork editing:** checked MP3s get embedded front covers and refresh through a library scan. Album display overrides and custom artist pictures have their own settings and stay referenced during art cache cleanup. After a successful display cover update or reset, broadcast `artwork-changed`.
 - **Playback transitions:** `gaplessPlayback`, `crossfadeSeconds` and `pauseFadeMs` are normalized by `utils/playbackSettings.ts`. Zero disables either duration setting. Gapless and Crossfade are exclusive. `utils/gaplessAudio.ts` verifies sample lengths for PCM WAV, FLAC and tagged MP3 before scheduling a gapless boundary.
 - **Artists:** use `artistsOf(song)` from `utils/metadata.ts` (never `metadata.artists` directly) for grouping and navigation. Songs without an artist tag belong to `UNKNOWN_ARTIST`, a special group listed last, without bio or picture editing. Album links are only offered for songs that have an album.
 - **Forms that edit saved data** (e.g. the artist bio) must cancel and reset when the user navigates away or the subject changes, so a draft is never saved onto the wrong item.

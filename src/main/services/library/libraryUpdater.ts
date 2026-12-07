@@ -10,6 +10,8 @@ import { scanLibrary } from "../library/libraryScanner";
 import { notify } from "../notifyService";
 import { isSameOrInside, outermostFolders } from "./libraryPaths";
 import { applyMoves, detectMoves, LibraryChanges } from "./songMoves";
+import { getAlbumCovers } from "../albumCovers";
+import { hashPath } from "../hashUtil";
 
 // Only one library update runs at a time: starting a new one aborts the previous run, which
 // then exits without touching the cache.
@@ -69,13 +71,17 @@ export const describeChanges = (changes: LibraryChanges, missing: string[]): str
   return parts.length ? `Library updated: ${parts.join(", ")}.` : null;
 };
 
-export const updateLibrary = async () => {
+export const updateLibrary = async (changedPaths: string[] = []) => {
   if (current) {
     console.log("Cancelling previous library update...");
     current.abort();
   }
   const controller = new AbortController();
   current = controller;
+  if (changedPaths.length) {
+    known = { ...(known ?? getCache()) };
+    for (const file of changedPaths) delete known[hashPath(file)];
+  }
 
   console.log("Starting library update...");
   const startedAt = Date.now();
@@ -99,7 +105,10 @@ export const updateLibrary = async () => {
     // From here on nothing awaits, so a newer run can't interleave with saving.
     const changes = detectMoves(getCache(), allFiles);
     saveCache(allFiles);
-    cleanArtCache(allFiles, Object.values(getAllArtistPictures()));
+    cleanArtCache(allFiles, [
+      ...Object.values(getAllArtistPictures()),
+      ...Object.values(getAlbumCovers()),
+    ]);
     known = null;
     console.log(
       `Library update complete. Found ${allFiles.length} files in ${Date.now() - startedAt} ms.`,

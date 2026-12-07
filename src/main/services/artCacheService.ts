@@ -1,4 +1,4 @@
-import { app } from "electron";
+import { app, BrowserWindow } from "electron";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -20,6 +20,10 @@ const VERSION = "2";
 
 export const contentHash = (data: Buffer): string =>
   crypto.createHash("sha1").update(data).digest("hex");
+
+export function broadcastArtworkChanged() {
+  for (const window of BrowserWindow.getAllWindows()) window.webContents.send("artwork-changed");
+}
 
 const fileKey = (filePath: string) => path.basename(filePath).toLowerCase();
 

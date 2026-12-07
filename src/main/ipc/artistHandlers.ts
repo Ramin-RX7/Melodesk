@@ -3,7 +3,12 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 
-import { ART_CACHE_DIR, contentHash, removeArtistPicture } from "../services/artCacheService";
+import {
+  ART_CACHE_DIR,
+  broadcastArtworkChanged,
+  contentHash,
+  removeArtistPicture,
+} from "../services/artCacheService";
 import { readJson, writeJson } from "../services/jsonStore";
 import { getSession, saveSession } from "../services/sessionService";
 
@@ -54,6 +59,31 @@ export function setupArtistHandlers() {
     }
     return updatedInfo;
   });
+
+  ipcMain.handle(
+    "set-artist-picture",
+    (_event, name: unknown, picture: unknown): ArtistInfo | null => {
+      if (typeof name !== "string" || !name.trim()) return null;
+      if (
+        picture !== null &&
+        (typeof picture !== "string" ||
+          path.resolve(picture) !== path.join(ART_CACHE_DIR, path.basename(picture)) ||
+          !/^artist_[a-f0-9]{40}\.(jpg|jpeg|png|webp)$/.test(path.basename(picture)) ||
+          !fs.lstatSync(picture, { throwIfNoEntry: false })?.isFile())
+      )
+        return null;
+      const previous = readArtist(name);
+      const updated = { ...previous };
+      if (typeof picture === "string") updated.picture = picture;
+      else delete updated.picture;
+      if (!writeJson(artistPath(name), updated, { pretty: true })) return null;
+      if (previous.picture && previous.picture !== updated.picture) {
+        removeArtistPicture(previous.picture, Object.values(getAllArtistPictures()));
+      }
+      broadcastArtworkChanged();
+      return updated;
+    },
+  );
 
   ipcMain.handle("select-artist-image", async () => {
     // Opens in the folder of the image picked last time.

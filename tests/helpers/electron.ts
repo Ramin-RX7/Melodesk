@@ -142,6 +142,14 @@ export const net = {
   fetch: vi.fn(async (_request: string | Request, _options?: object) => new Response("app file")),
 };
 
+export const nativeImage = {
+  createFromBuffer: vi.fn((_buffer: Buffer) => ({
+    getSize: () => ({ width: 16, height: 16 }),
+    isEmpty: () => false,
+    toDataURL: () => "data:image/png;base64,",
+  })),
+};
+
 type PermissionHandler = (
   contents: unknown,
   permission: string,

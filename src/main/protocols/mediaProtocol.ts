@@ -23,6 +23,8 @@ export const getMimeType = (filePath: string): string => {
       return "image/jpeg";
     case ".png":
       return "image/png";
+    case ".webp":
+      return "image/webp";
     default:
       return "application/octet-stream";
   }

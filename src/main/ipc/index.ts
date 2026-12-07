@@ -1,5 +1,6 @@
 import { setupArtistHandlers } from "./artistHandlers";
 import { registerConfigHandlers } from "./configHandlers";
+import { registerCoverArtHandlers } from "./coverArtHandlers";
 import { registerLibraryHandlers } from "./libraryHandlers";
 import { registerLyricsHandlers } from "./lyricsHandlers";
 import { registerMenuHandlers } from "./menuHandlers";
@@ -14,6 +15,7 @@ export function registerIpcHandlers() {
   setupPlaylistHandlers();
   setupSessionHandlers();
   registerConfigHandlers();
+  registerCoverArtHandlers();
   registerLibraryHandlers();
   registerMenuHandlers();
   registerMetadataHandlers();

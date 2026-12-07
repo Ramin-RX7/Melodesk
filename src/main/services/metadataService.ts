@@ -21,7 +21,7 @@ export interface ParsedAudio {
     track?: { no: number | null };
     bpm?: number;
     lyrics?: (string | { text?: string })[] | string;
-    picture?: { data: Uint8Array; format: string }[];
+    picture?: { data: Uint8Array; format: string; type?: string }[];
   };
   format: { duration?: number; codec?: string; container?: string; bitrate?: number };
 }
@@ -32,7 +32,8 @@ let musicMetadata: MusicMetadata | null = null;
 // Named after the image itself (see artCacheService), so the file is only written once.
 export const saveArt = (buffer: Buffer, format: string): string | undefined => {
   try {
-    const ext = format.split("/")[1] || "jpg";
+    const subtype = format.toLowerCase().split("/")[1];
+    const ext = subtype && /^[a-z0-9]+$/.test(subtype) ? subtype : "jpg";
     const artPath = path.join(ART_CACHE_DIR, `${contentHash(buffer)}.${ext}`);
 
     if (!fs.existsSync(artPath)) {
@@ -158,7 +159,9 @@ export const readLyricsMetadata = async (filePath: string) => {
 export const readSongMetadata = async (filePath: string) => {
   musicMetadata ??= await importEsm<MusicMetadata>("music-metadata");
   const parsed = await musicMetadata.parseFile(filePath);
-  const picture = parsed.common.picture?.[0];
+  const picture =
+    parsed.common.picture?.find((item) => item.type?.toLowerCase() === "cover (front)") ??
+    parsed.common.picture?.[0];
   const artPath = picture ? saveArt(Buffer.from(picture.data), picture.format) : undefined;
   return extractMetadata(parsed, filePath, artPath);
 };

@@ -3,13 +3,14 @@ import React, { useEffect, useRef, useState } from "react";
 import { HomeDetailKey, HomeView } from "./components/HomeView/HomeView";
 import { PlaylistView } from "./components/PlaylistView";
 import { PlaylistNameDialog } from "./components/PlaylistNameDialog";
+import { CoverArtDialog } from "./components/CoverArtDialog";
 import { SettingsView } from "./components/SettingsView";
 import { SongDetailsView } from "./components/SongDetailsView";
 import { PlaybackBar } from "./components/PlaybackBar";
 import { TitleBar } from "./components/TitleBar/TitleBar";
 import { MiniPlayer } from "./components/MiniPlayer/MiniPlayer";
 import { QueueView } from "./components/Queue/QueueView";
-import { FileItem, SessionData, UserConfig } from "./types";
+import { CoverArtScope, FileItem, SessionData, UserConfig } from "./types";
 import { GlobalSearchNavTarget } from "./components/GlobalSearch/GlobalSearch";
 import { normalizeGenre } from "../utils/metadata";
 import { useAudioPlayer } from "../hooks/useAudioPlayer";
@@ -75,6 +76,7 @@ export default function App() {
   // The song shown on the details page. Independent of playback: opening a song's details
   // never changes what is playing.
   const [detailsTrack, setDetailsTrack] = useState<FileItem | null>(null);
+  const [coverScope, setCoverScope] = useState<CoverArtScope>();
   const [openLyricsOnDetails, setOpenLyricsOnDetails] = useState(false);
   const [isMini, setIsMini] = useState(false);
   const { toasts, showToast, dismissToast } = useToasts();
@@ -97,14 +99,16 @@ export default function App() {
   };
 
   // A song's tags were edited on the details page: show the new data everywhere it appears.
-  const handleTrackUpdated = (updatedTrack: FileItem) => {
-    const replace = (t: FileItem) => (t.path === updatedTrack.path ? updatedTrack : t);
+  const updateTracks = (tracks: FileItem[]) => {
+    const updated = new Map(tracks.map((track) => [track.path, track]));
+    const replace = (track: FileItem) => updated.get(track.path) ?? track;
     setDetailsTrack((prev) => (prev ? replace(prev) : prev));
     setCurrentTrack((prev) => (prev ? replace(prev) : prev));
     setAllTracks((prev) => prev.map(replace));
     setQueue((prev) => prev.map(replace));
     setShuffledQueue((prev) => prev.map(replace));
   };
+  const handleTrackUpdated = (track: FileItem) => updateTracks([track]);
 
   // Single source of truth for theme color fallback
   const themeColor = config?.themeColor || DEFAULT_THEME_COLOR;
@@ -797,6 +801,8 @@ export default function App() {
                     handleShufflePlay={handleShufflePlay}
                     onContextMenu={showContextMenu}
                     onGroupContextMenu={showGroupContextMenu}
+                    onEditAlbumCover={(name) => setCoverScope({ type: "album", name })}
+                    notify={showToast}
                   />
                 );
               }
@@ -875,6 +881,11 @@ export default function App() {
                       setSelectedGroup({ type, name });
                     }}
                     onTrackUpdated={handleTrackUpdated}
+                    onEditCoverArt={
+                      allTracks.some((track) => track.path === detailsTrack.path)
+                        ? () => setCoverScope({ type: "song", path: detailsTrack.path })
+                        : undefined
+                    }
                     openLyrics={openLyricsOnDetails}
                     onLyricsConsumed={() => setOpenLyricsOnDetails(false)}
                     notify={showToast}
@@ -941,6 +952,22 @@ export default function App() {
           canSave={playlistPaths.length > 0}
           onCancel={() => setQueuePlaylistDraft(undefined)}
           onSave={saveQueuePlaylist}
+        />
+      )}
+      {coverScope && (
+        <CoverArtDialog
+          scope={coverScope}
+          onClose={() => setCoverScope(undefined)}
+          onSaved={(tracks) => {
+            updateTracks(tracks);
+            showToast({
+              level: "success",
+              message:
+                tracks.length === 1
+                  ? "Cover art updated for 1 track."
+                  : `Cover art updated for ${tracks.length} tracks.`,
+            });
+          }}
         />
       )}
       <Toasts toasts={toasts} themeColor={themeColor} onDismiss={dismissToast} />

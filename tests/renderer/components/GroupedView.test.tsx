@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -111,14 +111,17 @@ describe("an artist's bio and picture", () => {
     withInfo({});
     const { user } = renderArtist("Bono");
     await user.click(await screen.findByRole("button", { name: "Change Photo" }));
-    expect(fakeApi().updateArtistInfo).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Choose photo" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(fakeApi().setArtistPicture).not.toHaveBeenCalled();
 
     fakeApi().selectArtistImage.mockResolvedValue("C:\\art\\new.png");
     await user.click(screen.getByRole("button", { name: "Change Photo" }));
+    await user.click(screen.getByRole("button", { name: "Choose photo" }));
+    fireEvent.load(await screen.findByRole("img", { name: "New artist picture preview" }));
+    await user.click(screen.getByRole("button", { name: "Save photo" }));
     await waitFor(() =>
-      expect(fakeApi().updateArtistInfo).toHaveBeenCalledWith("Bono", {
-        picture: "C:\\art\\new.png",
-      }),
+      expect(fakeApi().setArtistPicture).toHaveBeenCalledWith("Bono", "C:\\art\\new.png"),
     );
   });
 });

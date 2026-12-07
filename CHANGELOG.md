@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Edit embedded MP3 cover art from a song or album, with a preview and individual track selection. Album cards can use the chosen image, and artist pictures can be previewed, replaced, or reset to track artwork.
 - Choose gapless playback for supported files, set a crossfade between tracks, or fade out when pausing with Space in Playback settings.
 - Save the play queue as a named playlist in the order you see it, including repeated tracks.
 - Add or remove songs from the built-in Favorites playlist using the playback bar heart or a song’s right-click menu.

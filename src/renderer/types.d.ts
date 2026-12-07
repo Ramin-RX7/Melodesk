@@ -64,6 +64,21 @@ export interface ArtistInfo {
   picture?: string;
 }
 
+export type CoverArtScope = { type: "song"; path: string } | { type: "album"; name: string };
+export type CoverArtTarget = { track: FileItem; revision?: string; unavailable?: string };
+export type CoverArtSelection = { path: string; revision: string };
+export type CoverArtTargets = { tracks: CoverArtTarget[]; mixedArtists: boolean };
+export type CoverArtImage = { token: string; preview: string };
+export type CoverArtResult = {
+  results: ({
+    path: string;
+  } & (
+    | { status: "saved"; track: FileItem }
+    | { status: "changed" | "unsupported-tag" | "write-failed" }
+  ))[];
+  albumCover?: "saved" | "write-failed";
+};
+
 export interface FileItem {
   name: string;
   path: string;
@@ -259,6 +274,17 @@ declare global {
       getArtistPictures: () => Promise<Record<string, string>>;
       updateArtistInfo: (name: string, data: Partial<ArtistInfo>) => Promise<ArtistInfo>;
       selectArtistImage: () => Promise<string | null>;
+      setArtistPicture: (name: string, picture: string | null) => Promise<ArtistInfo | null>;
+      getAlbumCovers: () => Promise<Record<string, string>>;
+      onArtworkChanged: (callback: () => void) => () => void;
+      getCoverArtTargets: (scope: CoverArtScope) => Promise<CoverArtTargets>;
+      pickCoverArtImage: () => Promise<CoverArtImage | null>;
+      saveCoverArt: (
+        scope: CoverArtScope,
+        token: string,
+        targets: CoverArtSelection[],
+      ) => Promise<CoverArtResult | null>;
+      resetAlbumCover: (name: string) => Promise<boolean>;
       showFileInFolder: (filePath: string) => Promise<void>;
       openExternalUrl: (url: string) => Promise<void>;
       getSession: () => Promise<SessionData | null>;

@@ -11,6 +11,7 @@ type Props = {
   allTracks: FileItem[];
   /** Custom artist pictures by name (artists only); they take precedence over cover art. */
   artistPictures?: Record<string, string>;
+  albumCovers?: Record<string, string>;
   onSelect: (name: string) => void;
   onContextMenu?: (e: React.MouseEvent, name: string) => void;
 };
@@ -42,6 +43,7 @@ export function GroupList({
   type,
   allTracks,
   artistPictures,
+  albumCovers,
   onSelect,
   onContextMenu,
 }: Props) {
@@ -59,7 +61,13 @@ export function GroupList({
           type={type}
           name={name}
           count={count}
-          picture={(type === "artist" && artistPictures?.[name]) || covers.get(name)}
+          picture={
+            (type === "artist" &&
+              typeof artistPictures?.[name] === "string" &&
+              artistPictures[name]) ||
+            (type === "album" && typeof albumCovers?.[name] === "string" && albumCovers[name]) ||
+            covers.get(name)
+          }
           onClick={() => onSelect(name)}
           onContextMenu={onContextMenu ? (e) => onContextMenu(e, name) : undefined}
         />

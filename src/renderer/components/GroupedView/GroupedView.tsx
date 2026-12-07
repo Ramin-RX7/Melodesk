@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { IoSearch, IoSwapVertical, IoShuffle, IoCreate, IoSave, IoImage } from "react-icons/io5";
 
-import { FileItem, UserConfig, ArtistInfo } from "../../types";
-import { useArtistPictures } from "../../../hooks/useArtistPictures";
-import { UNKNOWN_ARTIST } from "../../../utils/metadata";
+import { AppNotification, FileItem, UserConfig, ArtistInfo } from "../../types";
+import { useAlbumCovers, useArtistPictures } from "../../../hooks/useArtistPictures";
+import { artistsOf, UNKNOWN_ARTIST } from "../../../utils/metadata";
+import { ArtistPictureDialog } from "../ArtistPictureDialog";
+import { artworkButton } from "../ArtworkDialog";
 
 import { colors } from "../../theme/colors";
 
@@ -48,6 +50,8 @@ type Props = {
   handleShufflePlay?: (songs: FileItem[]) => void;
   onContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
   onGroupContextMenu?: (e: React.MouseEvent, name: string, songs: FileItem[]) => void;
+  onEditAlbumCover?: (name: string) => void;
+  notify?: (message: AppNotification) => void;
 };
 
 export function GroupedView({
@@ -79,6 +83,8 @@ export function GroupedView({
   handleShufflePlay,
   onContextMenu,
   onGroupContextMenu,
+  onEditAlbumCover,
+  notify,
 }: Props) {
   const scrollAreaRef = useCallback(
     (el: HTMLDivElement | null) => {
@@ -87,10 +93,13 @@ export function GroupedView({
     [onScrollRef],
   );
 
-  const { artistPictures, setArtistPicture } = useArtistPictures();
+  const { artistPictures, setArtistPicture } = useArtistPictures(type === "artist");
+  const albumCovers = useAlbumCovers(type === "album");
   const [artistInfo, setArtistInfo] = useState<ArtistInfo | null>(null);
   const [isEditingArtist, setIsEditingArtist] = useState(false);
   const [editBio, setEditBio] = useState("");
+  const [editPicture, setEditPicture] = useState(false);
+  const [resettingCover, setResettingCover] = useState(false);
 
   // Switching to another artist or page cancels an unsaved bio edit, so a draft can never be
   // saved onto a different artist. Responses for an artist we already left are ignored.
@@ -98,6 +107,7 @@ export function GroupedView({
     setIsEditingArtist(false);
     setEditBio("");
     setArtistInfo(null);
+    setEditPicture(false);
     if (type !== "artist" || !selectedGroup) return;
 
     let active = true;
@@ -130,17 +140,17 @@ export function GroupedView({
     }
   };
 
-  const handleSelectImage = async () => {
+  const resetAlbumCover = async () => {
     if (!selectedGroup) return;
+    setResettingCover(true);
     try {
-      const path = await window.api.selectArtistImage();
-      if (path) {
-        const updated = await window.api.updateArtistInfo(selectedGroup.name, { picture: path });
-        setArtistInfo(updated);
-        setArtistPicture(selectedGroup.name, path);
-      }
-    } catch (err) {
-      console.error(err);
+      if (!(await window.api.resetAlbumCover(selectedGroup.name)))
+        throw new Error("Album cover reset failed");
+      notify?.({ level: "success", message: "The album now uses track artwork." });
+    } catch {
+      notify?.({ level: "error", message: "Couldn’t reset the album cover." });
+    } finally {
+      setResettingCover(false);
     }
   };
 
@@ -180,6 +190,17 @@ export function GroupedView({
   );
 
   if (selectedGroup) {
+    const albumCover =
+      type === "album" && typeof albumCovers[selectedGroup.name] === "string"
+        ? albumCovers[selectedGroup.name]
+        : undefined;
+    const artistPicture =
+      type === "artist" && artistInfo?.name === selectedGroup.name
+        ? (artistInfo.picture ??
+          allTracks.find(
+            (track) => track.metadata?.picture && artistsOf(track).includes(selectedGroup.name),
+          )?.metadata?.picture)
+        : undefined;
     return (
       <div className={styles.container}>
         {/* HEADER */}
@@ -193,6 +214,25 @@ export function GroupedView({
               <h2 className={styles.title} style={{ margin: 0 }}>
                 {selectedGroup.name}
               </h2>
+              {type === "album" && onEditAlbumCover && (
+                <button
+                  className={artworkButton}
+                  type="button"
+                  onClick={() => onEditAlbumCover(selectedGroup.name)}
+                >
+                  Edit Album Cover
+                </button>
+              )}
+              {albumCover && (
+                <button
+                  className={artworkButton}
+                  type="button"
+                  disabled={resettingCover}
+                  onClick={() => void resetAlbumCover()}
+                >
+                  Use track artwork
+                </button>
+              )}
               {handleShufflePlay && (
                 <button
                   onClick={() => handleShufflePlay(songs)}
@@ -284,9 +324,10 @@ export function GroupedView({
                   flexShrink: 0,
                 }}
               >
-                {artistInfo.picture ? (
+                {artistPicture ? (
                   <img
-                    src={`media://${encodeURIComponent(artistInfo.picture.replace(/\\/g, "/"))}`}
+                    src={`media://${encodeURIComponent(artistPicture.replace(/\\/g, "/"))}`}
+                    alt=""
                     style={{ width: "100%", height: "100%", objectFit: "cover" }}
                   />
                 ) : (
@@ -305,7 +346,7 @@ export function GroupedView({
                   </div>
                 )}
                 <button
-                  onClick={handleSelectImage}
+                  onClick={() => setEditPicture(true)}
                   style={{
                     position: "absolute",
                     bottom: "10px",
@@ -322,6 +363,20 @@ export function GroupedView({
                   Change Photo
                 </button>
               </div>
+              {editPicture && artistInfo.name === selectedGroup.name && (
+                <ArtistPictureDialog
+                  key={artistInfo.name}
+                  artist={artistInfo}
+                  current={artistPicture}
+                  onClose={() => setEditPicture(false)}
+                  onSaved={(updated) => {
+                    setArtistInfo((previous) =>
+                      previous?.name === updated.name ? updated : previous,
+                    );
+                    setArtistPicture(updated.name, updated.picture);
+                  }}
+                />
+              )}
               <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
                 <div
                   style={{
@@ -486,6 +541,7 @@ export function GroupedView({
           type={type}
           allTracks={allTracks}
           artistPictures={artistPictures}
+          albumCovers={albumCovers}
           onSelect={(name) => onGroupSelect({ type, name })}
           onContextMenu={
             onGroupContextMenu

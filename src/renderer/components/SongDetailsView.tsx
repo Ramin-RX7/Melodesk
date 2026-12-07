@@ -19,6 +19,7 @@ interface SongDetailsViewProps {
   onBack: () => void;
   onNavigate: (type: "artist" | "album" | "genre", name: string) => void;
   onTrackUpdated: (track: FileItem) => void;
+  onEditCoverArt?: () => void;
   openLyrics?: boolean;
   onLyricsConsumed?: () => void;
   notify: (notification: AppNotification) => void;
@@ -30,6 +31,7 @@ export function SongDetailsView({
   onBack,
   onNavigate,
   onTrackUpdated,
+  onEditCoverArt,
   openLyrics,
   onLyricsConsumed,
   notify,
@@ -677,9 +679,8 @@ export function SongDetailsView({
                 }}
               >
                 <button
-                  onClick={() =>
-                    notify({ level: "info", message: "Fixing cover art isn't available yet." })
-                  }
+                  onClick={onEditCoverArt}
+                  disabled={!onEditCoverArt}
                   style={{
                     backgroundColor: colors.bgControl,
                     border: `1px solid ${colors.border}`,
