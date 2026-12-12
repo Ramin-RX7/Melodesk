@@ -201,6 +201,8 @@ export type SaveQueueResult =
   | { status: "library-changed"; unavailablePaths: string[] }
   | { status: "invalid" | "write-failed" };
 
+export type PlaylistExportPathMode = "relative" | "absolute";
+
 export interface PlayRecord {
   hash: string;
   timestamp: number;
@@ -276,6 +278,12 @@ declare global {
       getPlaylist: (id: string) => Promise<Playlist | null>;
       createPlaylist: (name: string) => Promise<Playlist | null>;
       saveQueueAsPlaylist: (name: string, paths: string[]) => Promise<SaveQueueResult>;
+      importPlaylist: () => Promise<Playlist | null>;
+      exportPlaylist: (
+        name: string,
+        paths: string[],
+        mode: PlaylistExportPathMode,
+      ) => Promise<boolean>;
       removePlaylistEntries: (
         id: string,
         expectedPaths: string[],

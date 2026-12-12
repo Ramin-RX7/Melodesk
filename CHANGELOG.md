@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Import .m3u and .m3u8 playlists with a review of unavailable songs, and export custom and built-in playlists as .m3u8 files with relative or absolute paths.
 - Select multiple songs with Ctrl/Cmd-click, Shift-click, or the song menu, then play, queue, favorite, or manage their playlist entries together.
 - Edit embedded MP3 cover art from a song or album, with a preview and individual track selection. Album cards can use the chosen image, and artist pictures can be previewed, replaced, or reset to track artwork.
 - Choose gapless playback for supported files, set a crossfade between tracks, or fade out when pausing with Space in Playback settings.

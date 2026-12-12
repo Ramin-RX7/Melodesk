@@ -47,6 +47,8 @@ const api: Api = {
   getPlaylist: (id) => ipcRenderer.invoke("get-playlist", id),
   createPlaylist: (name) => ipcRenderer.invoke("create-playlist", name),
   saveQueueAsPlaylist: (name, paths) => ipcRenderer.invoke("save-queue-as-playlist", name, paths),
+  importPlaylist: () => ipcRenderer.invoke("import-playlist"),
+  exportPlaylist: (name, paths, mode) => ipcRenderer.invoke("export-playlist", name, paths, mode),
   removePlaylistEntries: (id, paths, indices) =>
     ipcRenderer.invoke("remove-playlist-entries", id, paths, indices),
   updatePlaylist: (id, data) => ipcRenderer.invoke("update-playlist", id, data),

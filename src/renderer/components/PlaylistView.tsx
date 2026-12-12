@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { ConfirmOptions, FileItem, Playlist, PlayRecord } from "../types";
+import { BUILT_IN_PLAYLIST_NAMES } from "../../types/playlist";
 import { formatArtists } from "../../utils/metadata";
 import {
   IoArrowBack,
@@ -15,6 +16,8 @@ import {
   IoFlame,
   IoHeart,
   IoCopyOutline,
+  IoDownloadOutline,
+  IoShareOutline,
 } from "react-icons/io5";
 import { colors } from "../theme/colors";
 import { useSongSelection, type SongMenu } from "../../hooks/useSongSelection";
@@ -28,23 +31,36 @@ const FIXED_PLAYLIST_LIMIT = 100;
 const builtInPlaylists = [
   {
     id: RECENTLY_PLAYED_ID,
-    name: "Recently Played",
+    name: BUILT_IN_PLAYLIST_NAMES[RECENTLY_PLAYED_ID],
     description: "Your most recently played songs • updates automatically",
     icon: IoTime,
   },
   {
     id: MOST_PLAYED_ID,
-    name: "Most Played",
+    name: BUILT_IN_PLAYLIST_NAMES[MOST_PLAYED_ID],
     description: "The songs you play the most • updates automatically",
     icon: IoFlame,
   },
   {
     id: FAVORITES_ID,
-    name: "Favorites",
+    name: BUILT_IN_PLAYLIST_NAMES[FAVORITES_ID],
     description: "Songs you’ve added to Favorites",
     icon: IoHeart,
   },
 ] as const;
+
+const transferButtonStyle: React.CSSProperties = {
+  backgroundColor: "transparent",
+  color: colors.textPrimary,
+  border: `1px solid ${colors.borderSubtle}`,
+  borderRadius: "20px",
+  padding: "8px 20px",
+  fontWeight: "bold",
+  display: "flex",
+  alignItems: "center",
+  gap: "5px",
+  whiteSpace: "nowrap",
+};
 
 interface PlaylistViewProps {
   allTracks: FileItem[];
@@ -142,6 +158,7 @@ export function PlaylistView({
   const selectedPlaylist = allPlaylists.find((p) => p.id === selectedPlaylistId) ?? null;
   const isFixed = selectedPlaylist?.isFixed ?? false;
   const [isCreating, setIsCreating] = useState(false);
+  const [isTransferring, setIsTransferring] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [listSearchQuery, setListSearchQuery] = useState(initialSearch ?? "");
   const [isAddingSongs, setIsAddingSongs] = useState(false);
@@ -211,6 +228,38 @@ export function PlaylistView({
     if (!playlist) return "The playlist couldn't be saved. Try again.";
     setPlaylists((current) => [playlist, ...current.filter(({ id }) => id !== playlist.id)]);
     setIsCreating(false);
+  };
+
+  const handleImportPlaylist = async () => {
+    setIsTransferring(true);
+    try {
+      const playlist = await window.api.importPlaylist();
+      if (!playlist) return;
+      setPlaylists((current) => [playlist, ...current.filter(({ id }) => id !== playlist.id)]);
+      onPlaylistSelect(playlist.id);
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
+  const handleExportPlaylist = async ({ name, songs }: Playlist) => {
+    setIsTransferring(true);
+    try {
+      const choice = await confirm({
+        title: "Export Playlist",
+        message: "How should the playlist refer to your songs?",
+        detail:
+          "Relative paths can move with your music folder. Absolute paths keep each song’s full location.",
+        buttons: ["Relative paths", "Absolute paths", "Cancel"],
+        defaultId: 0,
+        cancelId: 2,
+      });
+      if (choice === 0 || choice === 1) {
+        await window.api.exportPlaylist(name, songs, choice === 0 ? "relative" : "absolute");
+      }
+    } finally {
+      setIsTransferring(false);
+    }
   };
 
   const handleDeletePlaylist = async (id: string, e: React.MouseEvent) => {
@@ -481,6 +530,7 @@ export function PlaylistView({
               flexDirection: "column",
               justifyContent: "flex-end",
               flex: 1,
+              minWidth: 0,
             }}
           >
             <button
@@ -609,7 +659,7 @@ export function PlaylistView({
             <div style={{ color: colors.textDim, fontSize: "14px" }}>
               {tracks.length} songs • {Math.floor(totalDuration / 60)} mins
             </div>
-            <div style={{ display: "flex", gap: "10px", marginTop: "15px" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "15px" }}>
               <button
                 disabled={tracks.length === 0}
                 onClick={() => tracks.length > 0 && onPlayTrack(tracks[0], tracks)}
@@ -625,6 +675,18 @@ export function PlaylistView({
                 }}
               >
                 Play
+              </button>
+              <button
+                type="button"
+                disabled={!tracks.length || isTransferring}
+                onClick={() => handleExportPlaylist(selectedPlaylist)}
+                style={{
+                  ...transferButtonStyle,
+                  cursor: !tracks.length || isTransferring ? "not-allowed" : "pointer",
+                  opacity: !tracks.length || isTransferring ? 0.5 : 1,
+                }}
+              >
+                <IoShareOutline /> Export Playlist
               </button>
               {!isFixed && (
                 <button
@@ -1062,12 +1124,14 @@ export function PlaylistView({
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          flexWrap: "wrap",
+          gap: "12px",
           borderBottom: `1px solid ${colors.borderFaint}`,
           backgroundColor: colors.bgSurface,
         }}
       >
         <h2 style={{ margin: 0 }}>Playlists</h2>
-        <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" }}>
           <div style={{ position: "relative" }}>
             <IoSearch
               style={{
@@ -1096,6 +1160,18 @@ export function PlaylistView({
               }}
             />
           </div>
+          <button
+            type="button"
+            disabled={isTransferring}
+            onClick={handleImportPlaylist}
+            style={{
+              ...transferButtonStyle,
+              cursor: isTransferring ? "not-allowed" : "pointer",
+              opacity: isTransferring ? 0.5 : 1,
+            }}
+          >
+            <IoDownloadOutline /> Import Playlist
+          </button>
           <button
             onClick={() => setIsCreating(true)}
             style={{

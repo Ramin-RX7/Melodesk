@@ -100,6 +100,36 @@ describe("the automatic playlists", () => {
 });
 
 describe("creating and deleting playlists", () => {
+  it("opens a newly imported playlist and stays on the list after cancellation", async () => {
+    const { user, onPlaylistSelect } = renderView();
+    const button = await screen.findByRole("button", { name: "Import Playlist" });
+    await user.click(button);
+    expect(onPlaylistSelect).not.toHaveBeenCalled();
+
+    fakeApi().importPlaylist.mockResolvedValueOnce(playlist({ id: "imported", name: "Imported" }));
+    await user.click(button);
+    expect(onPlaylistSelect).toHaveBeenCalledWith("imported");
+  });
+
+  it("exports the built-in playlist snapshot with the selected path mode", async () => {
+    const { user, confirm } = renderView({
+      favoriteIds: [three.hash!, "offline", one.hash!],
+      selectedPlaylistId: "__favorites__",
+    });
+    const button = await screen.findByRole("button", { name: "Export Playlist" });
+    confirm.mockResolvedValueOnce(2);
+    await user.click(button);
+    expect(fakeApi().exportPlaylist).not.toHaveBeenCalled();
+
+    confirm.mockResolvedValueOnce(1);
+    await user.click(button);
+    expect(fakeApi().exportPlaylist).toHaveBeenCalledWith(
+      "Favorites",
+      [three.path, one.path],
+      "absolute",
+    );
+  });
+
   it("creates a playlist with a trimmed name; a blank name isn't created", async () => {
     const { user } = renderView();
     await user.click(await screen.findByRole("button", { name: /new playlist/i }));

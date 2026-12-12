@@ -592,6 +592,7 @@ src/
     │   ├── metadataHandlers.ts      # get-metadata (incl. hash), write-metadata (node-id3; library MP3s only)
     │   ├── lyricsHandlers.ts        # get-lyrics-state, fetch-lyrics, save-lyrics (library MP3s only)
     │   ├── playlistHandlers.ts      # get-playlists, get-playlist, create-playlist, save-queue-as-playlist,
+    │   │                            #   import-playlist, export-playlist,
     │   │                            #   update-playlist, delete-playlist,
     │   │                            #   add-songs-to-playlist (duplicate dialog), remove-playlist-duplicates (confirm);
     │   │                            #   broadcasts playlists-changed; loadPlaylistFile() repairs damaged files
@@ -613,6 +614,7 @@ src/
         ├── favoritesService.ts      # userData/favorites.json — ordered stable song IDs for built-in Favorites
         ├── notifyService.ts         # notify(level, message) — toast in every window; queues early ones
         ├── confirmService.ts        # askUser() — questions shown in the renderer's ConfirmDialog
+        ├── playlistExchange.ts      # M3U parsing, local track matching and M3U8 writing
         ├── mediaAccess.ts           # canServe(): which files media:// may serve (library, art cache, dropped files)
         ├── artCacheService.ts       # art_cache/: content-named covers, cleanup of unused art, old-format conversion
         ├── removedSongsService.ts   # userData/removed_songs.json — songs that left the library (kept to recognise returns)
@@ -749,6 +751,7 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - **Long lists are virtualized:** any list or card grid that can hold the whole library renders through `<VirtualGrid>` (or `useVirtualGrid` when the parent needs `scrollToItem`, like the Queue). It scrolls with the page's own scroll area, so `onScrollRef` and Back keep working. Keep `estimateRowHeight` accurate (a function of the column width for square-cover cards): a wrong estimate makes the scroll position jump and Back land a row off. Card heights live next to the cards (`SONG_CARD_HEIGHT`, `GROUP_CARD_HEIGHT`), so update them when a card's layout changes. List thumbnails use `loading="lazy"`.
 - **Adding songs to a playlist always goes through `window.api.addSongsToPlaylist(id, paths)`**, never `updatePlaylist` with a hand-built list. The main process asks about duplicates (add anyway / skip / cancel) and reports the result with a toast. Playlist changes are broadcast as `playlists-changed`, so open playlist pages reload by themselves.
 - **Save Queue as Playlist** snapshots the entire active queue when the naming dialog opens, previews the entries that will be skipped, and creates a playlist in one `window.api.saveQueueAsPlaylist(name, paths)` call. The main process revalidates library membership before writing and keeps the order and repeats.
+- **Playlist exchange** uses `window.api.importPlaylist()` to match local M3U/M3U8 entries against the indexed library, review unavailable entries and create a custom playlist. `window.api.exportPlaylist(name, paths, mode)` writes a UTF-8 M3U8 snapshot using relative or absolute paths. The main process owns the native file dialogs and preserves song order and repeats. Built-in playlist names are shared in `src/types/playlist.ts`.
 - **Favorites** is a built-in playlist whose membership changes through `window.api.setFavorite(path, favorited)`. Its dedicated playback bar and song menu actions share membership via `favorites-changed`. The usual playlist pickers list user playlists.
 - **Bulk song actions** use `hooks/useSongSelection.ts` to select within each displayed list. The `showSongSelectMenu` setting controls the mouse-only entry point. `show-bulk-song-menu` returns the chosen action. `set-favorites` saves one membership update, and `remove-playlist-entries` validates the saved order before removing selected occurrences.
 - **Artwork editing:** checked MP3s get embedded front covers and refresh through a library scan. Album display overrides and custom artist pictures have their own settings and stay referenced during art cache cleanup. After a successful display cover update or reset, broadcast `artwork-changed`.

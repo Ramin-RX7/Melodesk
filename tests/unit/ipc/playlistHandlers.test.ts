@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContextMenuAction, FileItem, Playlist } from "../../../src/renderer/types";
@@ -132,6 +133,142 @@ describe("saving a queue as a playlist", () => {
     }
     expect(fs.readdirSync(await profilePath("playlists"))).toEqual([]);
     expect(win.webContents.sentOn("playlists-changed")).toHaveLength(0);
+  });
+});
+
+describe("playlist import and export", () => {
+  const indexTracks = async () => {
+    const lib = await useLibrary();
+    const tracks = ["آهنگ یک.mp3", "café.mp3"].map((name) => ({
+      name,
+      path: lib.file(`Library A/${name}`),
+      isDirectory: false,
+      isMedia: true,
+      metadata: { title: name.split(".")[0], duration: 123 },
+    }));
+    // Keep the examples in the fixture library with no access to the user's files.
+    for (const track of tracks) fs.writeFileSync(track.path, "");
+    const { saveCache } = await import("../../../src/main/services/cacheService");
+    saveCache(tracks);
+    return { tracks, saveCache, file: lib.file };
+  };
+
+  const chooseImport = (file: string) =>
+    electron.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [file] });
+  const chooseExport = (file: string) =>
+    electron.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
+
+  it("round-trips Unicode, spaces and repeats with either path mode", async () => {
+    const { tracks, file } = await indexTracks();
+    const paths = [tracks[1].path, tracks[0].path, tracks[1].path];
+    for (const mode of ["relative", "absolute"]) {
+      const destination = file("Favorites.m3u8");
+      chooseExport(destination);
+      expect(await electron.invoke("export-playlist", "Favorites", paths, mode)).toBe(true);
+      const exported = fs.readFileSync(destination, "utf8");
+      expect(exported).toContain("#EXTINF:123,آهنگ یک");
+      expect(exported).toContain(mode === "relative" ? "./Library A/آهنگ یک.mp3" : tracks[0].path);
+      chooseImport(destination);
+      expect(await electron.invoke("import-playlist")).toMatchObject({
+        name: mode === "relative" ? "Favorites (2)" : "Favorites (3)",
+        songs: paths,
+      });
+    }
+    expect(win.webContents.sentOn("playlists-changed")).toHaveLength(2);
+  });
+
+  it("reviews unavailable lines while importing a legacy list with file URLs", async () => {
+    const { tracks, file } = await indexTracks();
+    const list = file("Mix.M3U");
+    const content = [
+      "#EXTM3U",
+      "Library A\\café.mp3",
+      "https://example.invalid/track.mp3",
+      "gone.mp3",
+      pathToFileURL(tracks[0].path).href,
+    ].join("\r\n");
+    fs.writeFileSync(list, content, "latin1");
+    await create("mix");
+    chooseImport(list);
+    const { result, request } = await answering<Playlist>(0, "import-playlist");
+    expect(request).toMatchObject({
+      message: expect.stringContaining("2 matched · 2 unavailable"),
+      detail: "https://example.invalid/track.mp3\ngone.mp3",
+    });
+    expect(result).toMatchObject({
+      name: "Mix (2)",
+      songs: tracks.map((track) => track.path).reverse(),
+    });
+  });
+
+  it("leaves playlists alone on cancellation, an unavailable list, or an HLS playlist", async () => {
+    const { file } = await indexTracks();
+    expect(await electron.invoke("import-playlist")).toBeNull();
+    const list = file("Stream.m3u8");
+    for (const content of ["\uFEFF#EXTM3U\ngone.mp3", "#EXTM3U\n#EXT-X-VERSION:3\nsegment.ts"]) {
+      fs.writeFileSync(list, content);
+      chooseImport(list);
+      expect(await electron.invoke("import-playlist")).toBeNull();
+    }
+    fs.writeFileSync(list, "\uFEFF#EXTM3U\ngone.mp3\nLibrary A/café.mp3");
+    chooseImport(list);
+    expect((await answering(1, "import-playlist")).result).toBeNull();
+    expect(await electron.invoke("get-playlists")).toEqual([]);
+    expect(win.webContents.sentOn("playlists-changed")).toHaveLength(0);
+    expect(toasts()).toEqual([
+      expect.objectContaining({ message: expect.stringContaining("None") }),
+      expect.objectContaining({ message: expect.stringContaining("HLS") }),
+    ]);
+  });
+
+  it("checks the library again after the user reviews a partial import", async () => {
+    const { file, saveCache } = await indexTracks();
+    const list = file("Mix.m3u8");
+    fs.writeFileSync(list, "Library A/café.mp3\nmissing.mp3\n");
+    chooseImport(list);
+    const result = electron.invoke("import-playlist");
+    const request = await waitFor(() =>
+      win.webContents.sentOn<{ id: number }>("confirm-request").at(-1),
+    );
+    saveCache([]);
+    electron.send("confirm-response", request.id, 0);
+    expect(await result).toBeNull();
+    expect(await electron.invoke("get-playlists")).toEqual([]);
+    expect(toasts().at(-1)?.message).toContain("library changed");
+  });
+
+  it("checks export inputs and reports skipped tracks and failed writes", async () => {
+    const { tracks, file } = await indexTracks();
+    const known = tracks[0].path;
+    expect(await electron.invoke("export-playlist", "Mix", ["../song.mp3"], "absolute")).toBe(
+      false,
+    );
+    expect(electron.dialog.showSaveDialog).not.toHaveBeenCalled();
+
+    const destination = file("Saved.m3u8");
+    fs.writeFileSync(destination, "previous contents");
+    expect(await electron.invoke("export-playlist", "Mix", [known], "relative")).toBe(false);
+    expect(fs.readFileSync(destination, "utf8")).toBe("previous contents");
+    expect(
+      (await answering(1, "export-playlist", "Mix", [known, file("missing.mp3")], "relative"))
+        .result,
+    ).toBe(false);
+    expect(electron.dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+
+    chooseExport(file("missing folder/Mix.m3u8"));
+    expect(await electron.invoke("export-playlist", "Mix", [known], "relative")).toBe(false);
+    expect(toasts().at(-1)?.message).toContain("Couldn't export");
+  });
+
+  it("uses a single drive or share for Windows relative paths", async () => {
+    const { tracks } = await indexTracks();
+    const { relativeTrackPaths } = await import("../../../src/main/services/playlistExchange");
+    const songAt = (file: string) => [{ ...tracks[0], path: file }];
+    const relative = (destination: string, song: string) =>
+      relativeTrackPaths(destination, songAt(song), path.win32);
+    expect(relative("C:\\Lists\\Mix.m3u8", "c:\\Music\\Song.mp3")).toEqual(["../Music/Song.mp3"]);
+    expect(relative("C:\\Lists\\Mix.m3u8", "D:\\Music\\Song.mp3")).toBeNull();
+    expect(relative("\\\\host\\first\\Mix.m3u8", "\\\\host\\second\\Song.mp3")).toBeNull();
   });
 });
 

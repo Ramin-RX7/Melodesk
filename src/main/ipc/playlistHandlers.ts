@@ -1,9 +1,11 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, type WebContents } from "electron";
 import fs from "fs";
+import { readFile } from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 
-import type { SaveQueueResult } from "../../renderer/types";
+import type { PlaylistExportPathMode, SaveQueueResult } from "../../renderer/types";
+import { BUILT_IN_PLAYLIST_NAMES } from "../../types/playlist";
 import { getCache } from "../services/cacheService";
 import { getConfig } from "../services/configService";
 import { getFavorites, setFavorite, setFavorites } from "../services/favoritesService";
@@ -12,6 +14,16 @@ import { hashPath } from "../services/hashUtil";
 import { setAside, writeJson } from "../services/jsonStore";
 import { isSameOrInside } from "../services/library/libraryPaths";
 import { notify } from "../services/notifyService";
+import {
+  formatPlaylist,
+  getExportTracks,
+  isPlaylistExtension,
+  matchImportEntries,
+  parsePlaylist,
+  relativeTrackPaths,
+  suggestExportName,
+  writePlaylistExport,
+} from "../services/playlistExchange";
 
 const PLAYLISTS_DIR = path.join(app.getPath("userData"), "playlists");
 
@@ -194,6 +206,148 @@ const createPlaylist = (name: string, songs: string[] = []) => {
   return savePlaylist(playlist) ? playlist : null;
 };
 
+const importPlaylist = async (sender: WebContents): Promise<Playlist | null> => {
+  const owner = BrowserWindow.fromWebContents(sender);
+  if (!owner) return null;
+  const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
+    title: "Import Playlist",
+    filters: [{ name: "M3U playlists", extensions: ["m3u", "m3u8"] }],
+    properties: ["openFile"],
+  });
+  const [file] = filePaths;
+  if (canceled || !file || sender.isDestroyed()) return null;
+  const { name, ext } = path.parse(file);
+  const extension = ext.toLowerCase();
+  if (!isPlaylistExtension(extension)) {
+    notify("error", "Choose an .m3u or .m3u8 playlist.");
+    return null;
+  }
+
+  const parsed = parsePlaylist(await readFile(file), extension);
+  if (parsed.status !== "parsed") {
+    notify(
+      "error",
+      parsed.status === "hls"
+        ? "This playlist describes an HLS stream. Choose a playlist of local songs."
+        : "This .m3u8 playlist couldn't be read as UTF-8.",
+    );
+    return null;
+  }
+
+  const { songs, skipped } = matchImportEntries(parsed.entries, file);
+  if (songs.length === 0) {
+    notify(
+      "info",
+      skipped.length
+        ? `None of the ${skipped.length} playlist entries matched songs in your library. Add the music folder to MeloDesk and try again.`
+        : "This playlist has no song entries.",
+    );
+    return null;
+  }
+  if (skipped.length) {
+    const { response } = await askUser(sender, {
+      title: "Import Playlist",
+      message: `${songs.length} matched · ${skipped.length} unavailable. Review the entries that will be skipped.`,
+      detail: skipped.join("\n"),
+      buttons: ["Import matched songs", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) return null;
+  }
+
+  if (sender.isDestroyed()) return null;
+  const current = matchImportEntries(parsed.entries, file).songs;
+  if (current.length !== songs.length || songs.some((song, index) => song !== current[index])) {
+    notify("info", "The library changed while reviewing this playlist. Please import it again.");
+    return null;
+  }
+
+  const stem = name.trim() || "Imported Playlist";
+  const names = new Set(
+    [
+      ...Object.values(BUILT_IN_PLAYLIST_NAMES),
+      ...getAllPlaylists().map((playlist) => playlist.name),
+    ].map((name) => name.trim().toLowerCase()),
+  );
+  let uniqueName = stem;
+  for (let suffix = 2; names.has(uniqueName.toLowerCase()); suffix++) {
+    uniqueName = `${stem} (${suffix})`;
+  }
+  const playlist = createPlaylist(uniqueName, songs);
+  if (!playlist) notify("error", "Couldn't save the imported playlist. Try again.");
+  return playlist;
+};
+
+const exportPlaylist = async (
+  sender: WebContents,
+  name: string,
+  paths: string[],
+  mode: PlaylistExportPathMode,
+): Promise<boolean> => {
+  const owner = BrowserWindow.fromWebContents(sender);
+  if (!owner) return false;
+  const tracks = getExportTracks(paths);
+  if (tracks.length === 0) {
+    notify("info", "There are no playable songs to export.");
+    return false;
+  }
+  const skipped = paths.length - tracks.length;
+  if (skipped) {
+    const { response } = await askUser(sender, {
+      title: "Export Playlist",
+      message: `${tracks.length} playable · ${skipped} unavailable. Export the playable songs?`,
+      buttons: ["Export playable songs", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) return false;
+  }
+
+  const { canceled, filePath } = await dialog.showSaveDialog(owner, {
+    title: "Export Playlist",
+    defaultPath: suggestExportName(name),
+    filters: [{ name: "UTF-8 M3U playlist", extensions: ["m3u8"] }],
+    properties: ["showOverwriteConfirmation"],
+  });
+  if (canceled || !filePath || sender.isDestroyed()) return false;
+  const destination = /\.m3u8$/i.test(filePath) ? filePath : `${filePath}.m3u8`;
+  if (destination !== filePath && fs.existsSync(destination)) {
+    const { response } = await askUser(sender, {
+      title: "Replace playlist file?",
+      message: `"${path.basename(destination)}" already exists. Replace it?`,
+      buttons: ["Replace", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) return false;
+  }
+
+  const absolute = tracks.map((track) => track.path);
+  const relative = mode === "relative" ? relativeTrackPaths(destination, tracks) : null;
+  if (mode === "relative" && !relative) {
+    const { response } = await askUser(sender, {
+      title: "Export Playlist",
+      message:
+        "Some songs are on a different drive or share. Export this playlist with absolute paths?",
+      buttons: ["Use absolute paths", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) return false;
+  }
+
+  if (sender.isDestroyed()) return false;
+  const current = getExportTracks(paths);
+  if (current.length !== tracks.length || current.some((track, i) => track.path !== absolute[i])) {
+    notify("info", "The library changed while exporting this playlist. Please try again.");
+    return false;
+  }
+  await writePlaylistExport(destination, formatPlaylist(current, relative ?? absolute));
+  notify("success", `Exported "${name}" to ${path.basename(destination)}.`);
+  return true;
+};
+
 // Rewrites song paths in every playlist (songs that were moved or renamed); saves only the
 // playlists that changed.
 export const replaceSongPaths = (replace: (songPath: string) => string) => {
@@ -271,6 +425,48 @@ export function setupPlaylistHandlers() {
   ipcMain.handle("create-playlist", (_event, name: unknown) =>
     typeof name === "string" && name.trim() ? createPlaylist(name.trim()) : null,
   );
+
+  const activeTransfers = new WeakSet<WebContents>();
+  const transfer = async <T>(
+    sender: WebContents,
+    action: "import" | "export",
+    run: () => Promise<T>,
+    fallback: T,
+  ): Promise<T> => {
+    if (activeTransfers.has(sender)) return fallback;
+    activeTransfers.add(sender);
+    try {
+      return await run();
+    } catch (error) {
+      console.error(`Couldn't ${action} playlist:`, error);
+      notify("error", `Couldn't ${action} the playlist. Check the file location and try again.`);
+      return fallback;
+    } finally {
+      activeTransfers.delete(sender);
+    }
+  };
+  ipcMain.handle("import-playlist", ({ sender }) =>
+    transfer(sender, "import", () => importPlaylist(sender), null),
+  );
+  ipcMain.handle("export-playlist", ({ sender }, name: unknown, paths: unknown, mode: unknown) => {
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      !Array.isArray(paths) ||
+      !paths.every(
+        (file) => typeof file === "string" && path.isAbsolute(file) && !file.includes("\0"),
+      ) ||
+      (mode !== "relative" && mode !== "absolute")
+    ) {
+      return false;
+    }
+    return transfer(
+      sender,
+      "export",
+      () => exportPlaylist(sender, name.trim(), paths, mode),
+      false,
+    );
+  });
 
   ipcMain.handle(
     "save-queue-as-playlist",

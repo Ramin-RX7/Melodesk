@@ -118,6 +118,10 @@ export const dialog = {
     canceled: true,
     filePaths: [] as string[],
   })),
+  showSaveDialog: vi.fn(async (_options: Record<string, unknown>) => ({
+    canceled: true,
+    filePath: undefined as string | undefined,
+  })),
   showMessageBox: vi.fn(),
 };
 
@@ -195,6 +199,7 @@ export const resetFake = () => {
   FakeBrowserWindow.windows = [];
   vi.clearAllMocks();
   dialog.showOpenDialog.mockImplementation(async () => ({ canceled: true, filePaths: [] }));
+  dialog.showSaveDialog.mockImplementation(async () => ({ canceled: true, filePath: undefined }));
   net.fetch.mockImplementation(async () => new Response("app file"));
   webUtils.getPathForFile.mockImplementation(() => "");
 };
