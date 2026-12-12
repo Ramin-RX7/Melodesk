@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
 
+import { songRows, useSongSelection, type SongMenu } from "../../../hooks/useSongSelection";
 import { QueueHeader } from "./QueueHeader";
 import { QueueItem } from "./QueueItem";
 import { FileItem } from "../../types";
@@ -20,7 +21,7 @@ type QueueViewProps = {
   /** The user changed the order by hand (shown in the header). */
   isCustomOrder: boolean;
   activeItemRemovable: boolean;
-  onContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
+  onContextMenu?: SongMenu;
 };
 
 export function QueueView({
@@ -36,6 +37,7 @@ export function QueueView({
   activeItemRemovable,
   onContextMenu,
 }: QueueViewProps) {
+  const bind = useSongSelection({ queue: songRows(queue) }, onContextMenu, { queue: true });
   const totalDuration = useMemo(() => {
     return queue.reduce((acc, track) => acc + (track.metadata?.duration || 0), 0);
   }, [queue]);
@@ -102,6 +104,7 @@ export function QueueView({
                   key={row.key}
                   ref={list.measureRow}
                   data-index={row.index}
+                  {...bind("queue", index)}
                   draggable
                   onDragStart={() => (dragFrom.current = index)}
                   onDragEnter={() => (dragTo.current = index)}

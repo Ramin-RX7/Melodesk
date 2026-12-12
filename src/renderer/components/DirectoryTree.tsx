@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { FileItem } from "../types";
 import { IoFolder, IoFolderOpen, IoMusicalNote, IoCaretUp, IoCaretDown } from "react-icons/io5";
 import { formatArtists } from "../../utils/metadata";
+import { songRows, useSongSelection, type SongMenu } from "../../hooks/useSongSelection";
 import { colors } from "../theme/colors";
 
 interface DirectoryTreeProps {
@@ -9,7 +10,7 @@ interface DirectoryTreeProps {
   onFileSelect: (item: FileItem, contextQueue?: FileItem[]) => void;
   useDoubleClick: boolean;
   themeColor: string;
-  onContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
+  onContextMenu?: SongMenu;
 }
 
 type SortColumn = "name" | "title" | "artist" | "album" | "duration";
@@ -22,7 +23,10 @@ const TreeItem: React.FC<{
   isRoot?: boolean;
   themeColor: string;
   allFiles: FileItem[];
-  onContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
+  expanded: Set<string>;
+  toggleFolder: (path: string) => void;
+  selectRow: (path: string) => React.HTMLAttributes<HTMLDivElement>;
+  onContextMenu?: SongMenu;
 }> = ({
   item,
   onFileSelect,
@@ -30,13 +34,16 @@ const TreeItem: React.FC<{
   isRoot = false,
   themeColor,
   allFiles,
+  expanded,
+  toggleFolder,
+  selectRow,
   onContextMenu,
 }) => {
-  const [isOpen, setIsOpen] = useState(false);
+  const isOpen = expanded.has(item.path);
 
   const handleClick = () => {
     if (item.isDirectory) {
-      setIsOpen(!isOpen);
+      toggleFolder(item.path);
     } else if (item.isMedia && !useDoubleClick) {
       onFileSelect(item, allFiles);
     }
@@ -58,6 +65,7 @@ const TreeItem: React.FC<{
   return (
     <div style={{ marginLeft: isRoot ? 0 : 20, cursor: "pointer", color: colors.textBright }}>
       <div
+        {...selectRow(item.path)}
         onClick={handleClick}
         onDoubleClick={handleDoubleClick}
         onContextMenu={(e) => {
@@ -174,6 +182,9 @@ const TreeItem: React.FC<{
               useDoubleClick={useDoubleClick}
               themeColor={themeColor}
               allFiles={allFiles}
+              expanded={expanded}
+              toggleFolder={toggleFolder}
+              selectRow={selectRow}
               onContextMenu={onContextMenu}
             />
           ))}
@@ -237,6 +248,31 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
 
     return [...items].sort(sortFn);
   }, [items, sortCol, sortOrder]);
+
+  const [expanded, setExpanded] = useState(new Set<string>());
+  const toggleFolder = (path: string) =>
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  const visibleSongs = useMemo(() => {
+    const collect = (nodes: FileItem[]): FileItem[] =>
+      nodes.flatMap((node) =>
+        node.isDirectory
+          ? expanded.has(node.path)
+            ? collect(node.children ?? [])
+            : []
+          : node.isMedia
+            ? [node]
+            : [],
+      );
+    return collect(sortedItems);
+  }, [sortedItems, expanded]);
+  const positions = new Map(visibleSongs.map((song, index) => [song.path, index]));
+  const bind = useSongSelection({ folder: songRows(visibleSongs) }, onContextMenu);
+  const selectRow = (path: string) => bind("folder", positions.get(path) ?? -1);
 
   const toggleSort = (col: SortColumn) => {
     if (sortCol === col) {
@@ -311,6 +347,9 @@ export const DirectoryTree: React.FC<DirectoryTreeProps> = ({
             isRoot={true}
             themeColor={themeColor}
             allFiles={allMediaFiles}
+            expanded={expanded}
+            toggleFolder={toggleFolder}
+            selectRow={selectRow}
             onContextMenu={onContextMenu}
           />
         ))}

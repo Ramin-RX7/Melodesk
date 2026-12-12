@@ -1,3 +1,4 @@
+import type { SongMenu } from "../../hooks/useSongSelection";
 import { FileItem, UserConfig } from "../types";
 import { LibraryFoldersView } from "./LibraryFoldersView";
 import { LibraryFolderView } from "./LibraryFolderView";
@@ -17,7 +18,7 @@ export type LibraryViewProps = {
   setConfig: (config: UserConfig) => void;
 
   handleFileSelect: (file: FileItem, contextQueue?: FileItem[]) => void;
-  onContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
+  onContextMenu?: SongMenu;
 };
 
 export function LibraryView(props: LibraryViewProps) {

@@ -17,6 +17,7 @@ import {
   IoCopyOutline,
 } from "react-icons/io5";
 import { colors } from "../theme/colors";
+import { useSongSelection, type SongMenu } from "../../hooks/useSongSelection";
 import { VirtualGrid } from "./VirtualGrid";
 import { PlaylistNameDialog } from "./PlaylistNameDialog";
 
@@ -52,7 +53,7 @@ interface PlaylistViewProps {
   onPlayTrack: (track: FileItem, queue: FileItem[]) => void;
   currentTrack: FileItem | null;
   configDoubleClickToPlay: boolean;
-  onContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
+  onContextMenu?: SongMenu;
   selectedPlaylistId: string | null;
   onPlaylistSelect: (id: string) => void;
   onPlaylistClose: () => void;
@@ -395,46 +396,60 @@ export function PlaylistView({
     );
   };
 
-  if (selectedPlaylist) {
-    const tracks = selectedPlaylist.songs
-      .map((path) => pathToTrack.get(path))
-      .filter(Boolean) as FileItem[];
-    const totalDuration = tracks.reduce((sum, t) => sum + (t.metadata?.duration || 0), 0);
+  // originalIndex is the song's position in the saved playlist, which can also hold songs that
+  // are no longer in the library; removing and reordering use it.
+  let filteredTracks = (selectedPlaylist?.songs ?? []).flatMap((path, originalIndex) => {
+    const track = pathToTrack.get(path);
+    return track ? [{ track, originalIndex }] : [];
+  });
 
-    // originalIndex is the song's position in the saved playlist, which can also hold songs that
-    // are no longer in the library; removing and reordering use it.
-    let filteredTracks = selectedPlaylist.songs.flatMap((path, originalIndex) => {
-      const track = pathToTrack.get(path);
-      return track ? [{ track, originalIndex }] : [];
+  if (searchQuery) {
+    const q = searchQuery.toLowerCase();
+    filteredTracks = filteredTracks.filter(
+      ({ track }) =>
+        (track.metadata?.title || track.name).toLowerCase().includes(q) ||
+        (track.metadata?.artists?.join(", ") || "").toLowerCase().includes(q),
+    );
+  }
+
+  if (sortBy !== "custom") {
+    filteredTracks.sort((a, b) => {
+      let res = 0;
+      if (sortBy === "title") {
+        res = (a.track.metadata?.title || a.track.name).localeCompare(
+          b.track.metadata?.title || b.track.name,
+        );
+      } else if (sortBy === "artist") {
+        res = (a.track.metadata?.artists?.[0] || "").localeCompare(
+          b.track.metadata?.artists?.[0] || "",
+        );
+      } else if (sortBy === "duration") {
+        res = (a.track.metadata?.duration || 0) - (b.track.metadata?.duration || 0);
+      }
+      return sortDescending ? -res : res;
     });
+  }
 
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      filteredTracks = filteredTracks.filter(
-        ({ track }) =>
-          (track.metadata?.title || track.name).toLowerCase().includes(q) ||
-          (track.metadata?.artists?.join(", ") || "").toLowerCase().includes(q),
-      );
-    }
+  const listId = selectedPlaylist?.id ?? "";
+  const bind = useSongSelection(
+    {
+      [listId]: filteredTracks.map(({ track, originalIndex }) => ({ track, index: originalIndex })),
+    },
+    onContextMenu,
+    {
+      playlist:
+        selectedPlaylist && !isFixed
+          ? { id: selectedPlaylist.id, paths: selectedPlaylist.songs }
+          : undefined,
+    },
+  );
 
-    if (sortBy !== "custom") {
-      filteredTracks.sort((a, b) => {
-        let res = 0;
-        if (sortBy === "title") {
-          res = (a.track.metadata?.title || a.track.name).localeCompare(
-            b.track.metadata?.title || b.track.name,
-          );
-        } else if (sortBy === "artist") {
-          res = (a.track.metadata?.artists?.[0] || "").localeCompare(
-            b.track.metadata?.artists?.[0] || "",
-          );
-        } else if (sortBy === "duration") {
-          res = (a.track.metadata?.duration || 0) - (b.track.metadata?.duration || 0);
-        }
-        return sortDescending ? -res : res;
-      });
-    }
-
+  if (selectedPlaylist) {
+    const tracks = selectedPlaylist.songs.flatMap((path) => {
+      const track = pathToTrack.get(path);
+      return track ? [track] : [];
+    });
+    const totalDuration = tracks.reduce((sum, t) => sum + (t.metadata?.duration || 0), 0);
     return (
       <div
         style={{ display: "flex", flexDirection: "column", height: "100%", paddingBottom: "100px" }}
@@ -767,6 +782,7 @@ export function PlaylistView({
             getKey={({ track, originalIndex }) => `${track.path}-${originalIndex}`}
             renderItem={({ track, originalIndex }, i) => (
               <div
+                {...bind(listId, i)}
                 draggable={!isFixed && sortBy === "custom" && !searchQuery}
                 onDragStart={() => (dragItem.current = originalIndex)}
                 onDragEnter={() => (dragOverItem.current = originalIndex)}

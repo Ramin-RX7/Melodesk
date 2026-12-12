@@ -4,13 +4,14 @@ import { HomeDetailKey, HomeView } from "./components/HomeView/HomeView";
 import { PlaylistView } from "./components/PlaylistView";
 import { PlaylistNameDialog } from "./components/PlaylistNameDialog";
 import { CoverArtDialog } from "./components/CoverArtDialog";
+import type { SongSelection } from "../hooks/useSongSelection";
 import { SettingsView } from "./components/SettingsView";
 import { SongDetailsView } from "./components/SongDetailsView";
 import { PlaybackBar } from "./components/PlaybackBar";
 import { TitleBar } from "./components/TitleBar/TitleBar";
 import { MiniPlayer } from "./components/MiniPlayer/MiniPlayer";
 import { QueueView } from "./components/Queue/QueueView";
-import { CoverArtScope, FileItem, SessionData, UserConfig } from "./types";
+import { BulkSongAction, CoverArtScope, FileItem, SessionData, UserConfig } from "./types";
 import { GlobalSearchNavTarget } from "./components/GlobalSearch/GlobalSearch";
 import { normalizeGenre } from "../utils/metadata";
 import { useAudioPlayer } from "../hooks/useAudioPlayer";
@@ -127,6 +128,7 @@ export default function App() {
   const [queuePlaylistDraft, setQueuePlaylistDraft] = useState<{
     paths: string[];
     unavailablePaths: ReadonlySet<string>;
+    selection?: SongSelection;
   }>();
   // Home's "Show all" page, if one is open (part of navigation history like any page).
   const [homeDetail, setHomeDetail] = useState<HomeDetailKey | null>(null);
@@ -186,6 +188,9 @@ export default function App() {
     isCustomOrder,
     resetCustomOrder,
     moveInQueue,
+    appendToQueue,
+    moveQueueEntries,
+    removeQueueEntries,
     handleShuffleToggle,
     handleRepeatToggle,
   } = queueState;
@@ -564,6 +569,7 @@ export default function App() {
       return "The library changed. Review the updated track count before saving.";
     }
     if (result.status !== "saved") return "The playlist couldn't be saved. Try again.";
+    queuePlaylistDraft?.selection?.clear();
     setQueuePlaylistDraft(undefined);
     showToast({ level: "success", message: `Saved "${result.playlist.name}" to Playlists.` });
   };
@@ -606,12 +612,121 @@ export default function App() {
     }
   };
 
-  const showContextMenu = async (e: React.MouseEvent, song: FileItem) => {
+  const applyBulkAction = async (action: BulkSongAction, selection: SongSelection) => {
+    if (!selection.isCurrent()) return;
+    const tracks = selection.rows.map(({ track }) => track);
+    const indexed = selection.rows.map(({ index }) => index);
+    const paths = tracks.map(({ path }) => path);
+    const inLibrary = new Set(allTracks.map(({ path }) => path));
+    const libraryPaths = paths.filter((path) => inLibrary.has(path));
+    const notifySkipped = () => {
+      const skipped = paths.length - libraryPaths.length;
+      if (skipped)
+        showToast({ level: "info", message: `Skipped ${skipped} selected outside the library.` });
+    };
+    let success = true;
+    switch (action.type) {
+      case "play-selection":
+        resetCustomOrder();
+        setIsShuffle(false);
+        setQueue(tracks);
+        playTrack(tracks[0], undefined, 0);
+        break;
+      case "shuffle-selection":
+        handleShufflePlay(tracks);
+        break;
+      case "play-next":
+        playNextMultiple(tracks);
+        break;
+      case "append-queue":
+        appendToQueue(tracks);
+        break;
+      case "create-playlist":
+        setQueuePlaylistDraft({ paths, unavailablePaths: new Set(), selection });
+        return;
+      case "add-playlist":
+        notifySkipped();
+        if (!libraryPaths.length) return;
+        success = !!(await window.api.addSongsToPlaylist(action.playlistId, libraryPaths));
+        if (!success) return;
+        break;
+      case "favorites":
+        notifySkipped();
+        if (!libraryPaths.length) return;
+        success = await window.api.setFavorites(libraryPaths, action.favorited);
+        break;
+      case "remove-playlist":
+        success =
+          !!selection.playlist &&
+          (await window.api.removePlaylistEntries(
+            selection.playlist.id,
+            selection.playlist.paths,
+            indexed,
+          ));
+        break;
+      case "move-queue-next":
+      case "move-queue-end":
+        if (selection.queue) moveQueueEntries(indexed, action.type === "move-queue-end");
+        break;
+      case "remove-queue": {
+        if (!selection.queue) return;
+        const allowCurrent = config?.removeCurrentSongBehavior === "play-next";
+        const result = removeQueueEntries(indexed, allowCurrent);
+        if (!allowCurrent && indexed.includes(currentIndex)) {
+          showToast({
+            level: "info",
+            message: "The currently playing song was kept in the queue.",
+          });
+        }
+        if (result?.removedCurrent) {
+          if (result.track) playTrack(result.track, undefined, result.index);
+          else {
+            audioPlayerState.pausePlayback();
+            transport.clear();
+            setCurrentTrack(null);
+          }
+        }
+        break;
+      }
+    }
+    if (success) selection.clear();
+    else
+      showToast({
+        level: "error",
+        message: "Couldn’t apply the action. Check the selection and try again.",
+      });
+  };
+  const bulkAction = useRef(applyBulkAction);
+  bulkAction.current = applyBulkAction;
+
+  const showContextMenu = async (
+    e: React.MouseEvent,
+    song: FileItem,
+    selection?: SongSelection,
+  ) => {
     e.preventDefault();
-    const action = await window.api.showSongContextMenu(song);
+    if (selection?.rows.length) {
+      try {
+        const action = await window.api.showBulkSongMenu({
+          count: selection.rows.length,
+          queue: !!selection.queue,
+          playlist: !!selection.playlist,
+        });
+        if (action) await bulkAction.current(action, selection);
+      } catch {
+        showToast({ level: "error", message: "Couldn’t apply the action. Try again." });
+      }
+      return;
+    }
+    const allowSelect = !!selection && (config?.showSongSelectMenu ?? true);
+    const action = allowSelect
+      ? await window.api.showSongContextMenu(song, true)
+      : await window.api.showSongContextMenu(song);
     if (!action) return;
 
-    if (action.type === "play-next") {
+    if (action.type === "select-song") {
+      if (allowSelect) selection?.enter();
+    } else if (action.type === "play-next") {
       playNext(song);
     } else if (action.type === "go-to-album") {
       const album = song.metadata?.album;
@@ -945,7 +1060,11 @@ export default function App() {
 
       {queuePlaylistDraft && (
         <PlaylistNameDialog
-          title="Save Queue as Playlist"
+          title={
+            queuePlaylistDraft.selection
+              ? "Create Playlist from Selection"
+              : "Save Queue as Playlist"
+          }
           submitLabel="Save Playlist"
           themeColor={themeColor}
           summary={`${playlistPaths.length} ${playlistPaths.length === 1 ? "track" : "tracks"} to save.${skippedCount ? ` ${skippedCount} ${skippedCount === 1 ? "track" : "tracks"} will be skipped because they aren’t in the library.` : ""}`}

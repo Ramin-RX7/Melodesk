@@ -11,6 +11,13 @@
       content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
     />
     <title>MeloDesk</title>
+    <style>
+      [data-song-selected] {
+        outline: 1px solid color-mix(in srgb, var(--theme-color) 55%, transparent);
+        outline-offset: -1px;
+        border-radius: 8px;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

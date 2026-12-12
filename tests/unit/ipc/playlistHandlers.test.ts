@@ -36,6 +36,42 @@ const create = async (name: string, songs: string[] = []) => {
   return songs.length ? electron.invoke<Playlist>("update-playlist", p.id, { songs }) : p;
 };
 
+it("removes selected playlist occurrences only when the stored song order still matches", async () => {
+  const songs = ["/a.mp3", "/b.mp3", "/a.mp3"];
+  const playlist = await create("Repeated songs", songs);
+  expect(await electron.invoke("remove-playlist-entries", playlist.id, songs.slice(1), [0])).toBe(
+    false,
+  );
+  expect(await electron.invoke("remove-playlist-entries", playlist.id, songs, [2])).toBe(true);
+  expect(await electron.invoke("get-playlist", playlist.id)).toMatchObject({
+    songs: songs.slice(0, 2),
+  });
+  expect(await electron.invoke("remove-playlist-entries", playlist.id, songs, [0])).toBe(false);
+});
+
+it("saves a batch of library favorites with one broadcast", async () => {
+  const lib = await useLibrary();
+  const paths = [
+    lib.file("Library A/Album One/01 First Light.mp3"),
+    lib.file("Library A/Album One/02 Second Wind.mp3"),
+  ];
+  const { saveCache } = await import("../../../src/main/services/cacheService");
+  saveCache(
+    paths.map((path, index) => ({
+      path,
+      name: "Song",
+      hash: String(index),
+      isMedia: true,
+      isDirectory: false,
+    })),
+  );
+  expect(await electron.invoke("set-favorites", [...paths, paths[1]], true)).toBe(true);
+  expect(await electron.invoke("get-favorites")).toEqual(["1", "0"]);
+  expect(win.webContents.sentOn("favorites-changed")).toEqual([["1", "0"]]);
+  expect(await electron.invoke("set-favorites", paths, false)).toBe(true);
+  expect(win.webContents.sentOn("favorites-changed")).toEqual([["1", "0"], []]);
+});
+
 describe("saving a queue as a playlist", () => {
   const queuePaths = async () => {
     const lib = await useLibrary();

@@ -6,7 +6,7 @@ import crypto from "crypto";
 import type { SaveQueueResult } from "../../renderer/types";
 import { getCache } from "../services/cacheService";
 import { getConfig } from "../services/configService";
-import { getFavorites, setFavorite } from "../services/favoritesService";
+import { getFavorites, setFavorite, setFavorites } from "../services/favoritesService";
 import { askUser } from "../services/confirmService";
 import { hashPath } from "../services/hashUtil";
 import { setAside, writeJson } from "../services/jsonStore";
@@ -227,14 +227,42 @@ export function setupPlaylistHandlers() {
 
   ipcMain.handle("get-favorites", () => getFavorites());
   ipcMain.handle("set-favorite", (_event, filePath: unknown, favorited: unknown) => {
-    const result = setFavorite(filePath, favorited);
+    return applyFavoritesChange(setFavorite(filePath, favorited));
+  });
+  ipcMain.handle("set-favorites", (_event, paths: unknown, favorited: unknown) =>
+    applyFavoritesChange(setFavorites(paths, favorited)),
+  );
+  function applyFavoritesChange(result: ReturnType<typeof setFavorite>) {
     if (result === "changed") {
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send("favorites-changed", getFavorites());
       }
     }
     return result !== "failed";
-  });
+  }
+
+  ipcMain.handle(
+    "remove-playlist-entries",
+    (_event, id: unknown, expected: unknown, indices: unknown) => {
+      const playlist = findPlaylist(id);
+      if (
+        !playlist ||
+        !Array.isArray(expected) ||
+        expected.length !== playlist.songs.length ||
+        playlist.songs.some((song, i) => song !== expected[i]) ||
+        !Array.isArray(indices) ||
+        !indices.length ||
+        [...indices].some((i) => !Number.isInteger(i) || i < 0 || i >= playlist.songs.length)
+      )
+        return false;
+      const removed = new Set(indices);
+      return savePlaylist({
+        ...playlist,
+        songs: playlist.songs.filter((_, i) => !removed.has(i)),
+        updatedAt: new Date().toISOString(),
+      });
+    },
+  );
 
   ipcMain.handle("get-playlist", (_event, id: string) => {
     return findPlaylist(id);
@@ -362,7 +390,10 @@ export function setupPlaylistHandlers() {
       songs: [...playlist.songs, ...toAdd],
       updatedAt: new Date().toISOString(),
     };
-    savePlaylist(updated);
+    if (!savePlaylist(updated)) {
+      notify("error", "Couldn't save the playlist. Try again.");
+      return null;
+    }
     notify(
       "success",
       toAdd.length === 1

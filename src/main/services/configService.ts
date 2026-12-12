@@ -16,6 +16,7 @@ const DEFAULT_CONFIG: UserConfig = {
   volume: 0.5,
   ...normalizeTransitionSettings({}),
   removeCurrentSongBehavior: "play-next",
+  showSongSelectMenu: true,
   restoreSession: true,
   searchResultsPerCategory: 4,
   navigationHistorySize: 20,

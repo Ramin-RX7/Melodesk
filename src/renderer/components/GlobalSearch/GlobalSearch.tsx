@@ -13,12 +13,14 @@ export type GlobalSearchNavTarget = {
   playlistId?: string;
 };
 
+import { songRows, useSongSelection, type SongMenu } from "../../../hooks/useSongSelection";
+
 type Props = {
   allTracks: FileItem[];
   config: UserConfig | null;
   themeColor: string;
   onPlaySong: (song: FileItem, queue: FileItem[]) => void;
-  onSongContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
+  onSongContextMenu?: SongMenu;
   onGroupContextMenu?: (e: React.MouseEvent, name: string, songs: FileItem[]) => void;
   onNavigate: (target: GlobalSearchNavTarget) => void;
   /** Optional external ref so a keyboard shortcut can focus the input. */
@@ -118,6 +120,13 @@ export function GlobalSearch({
     return { songs, albums, artists, playlists: matchedPlaylists };
   }, [q, trimmedQuery, allTracks, playlists, config?.minSongsForAlbum]);
 
+  const visibleSongs = !isOpen
+    ? []
+    : showAllSongs
+      ? (results?.songs ?? [])
+      : (results?.songs.slice(0, limit) ?? []);
+  const bind = useSongSelection({ results: songRows(visibleSongs) }, onSongContextMenu);
+
   const navigate = (target: GlobalSearchNavTarget) => {
     onNavigate(target);
     setIsOpen(false);
@@ -188,9 +197,10 @@ export function GlobalSearch({
                       </button>
                     )}
                   </div>
-                  {(showAllSongs ? results!.songs : results!.songs.slice(0, limit)).map((song) => (
+                  {visibleSongs.map((song, index) => (
                     <div
                       key={song.path}
+                      {...bind("results", index)}
                       className={styles.resultItem}
                       onClick={() => !doubleClickToPlay && playResult(song)}
                       onDoubleClick={() => doubleClickToPlay && playResult(song)}

@@ -15,6 +15,7 @@ export const TEST_DEFAULT_CONFIG: UserConfig = {
   crossfadeSeconds: 0,
   pauseFadeMs: 0,
   removeCurrentSongBehavior: "play-next",
+  showSongSelectMenu: true,
   restoreSession: true,
   searchResultsPerCategory: 4,
   navigationHistorySize: 20,

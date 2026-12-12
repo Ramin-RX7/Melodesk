@@ -6,6 +6,7 @@ import { normalizeGenre } from "../../../utils/metadata";
 import { useArtistPictures } from "../../../hooks/useArtistPictures";
 import { SONG_CARD_HEIGHT, SongCard } from "../GroupedView/SongCard";
 import { GROUP_CARD_HEIGHT, GroupCard } from "../GroupedView/GroupCard";
+import { songRows, useSongSelection, type SongMenu } from "../../../hooks/useSongSelection";
 import { VirtualGrid } from "../VirtualGrid";
 import styles from "./HomeView.module.css";
 
@@ -16,7 +17,7 @@ interface HomeViewProps {
   config: UserConfig | null;
   handleFileSelect: (item: FileItem, contextQueue?: FileItem[]) => void;
   handleShufflePlay: (songs: FileItem[]) => void;
-  onContextMenu: (e: React.MouseEvent, song: FileItem) => void;
+  onContextMenu: SongMenu;
   onScrollRef: (el: HTMLElement | null) => void;
   onSelectArtist: (name: string) => void;
   onNavigateTab: (tab: "library" | "artists" | "albums" | "genres") => void;
@@ -30,7 +31,7 @@ interface HomeViewProps {
 function FullGrid<T>(props: {
   items: T[];
   getKey: (item: T, index: number) => React.Key;
-  renderItem: (item: T) => React.ReactNode;
+  renderItem: (item: T, index: number) => React.ReactNode;
   estimateRowHeight?: number;
 }) {
   return (
@@ -222,9 +223,30 @@ export function HomeView({
 
   const doubleClickToPlay = config?.doubleClickToPlay ?? true;
 
-  const renderSongCard = (song: FileItem, contextQueue: FileItem[]) => (
+  const bind = useSongSelection(
+    {
+      recent: songRows(
+        detail === "recent" ? recentlyPlayed : detail ? [] : recentlyPlayed.slice(0, previewLimit),
+      ),
+      "most-played": songRows(
+        detail === "most-played" ? mostPlayed : detail ? [] : mostPlayed.slice(0, previewLimit),
+      ),
+      "never-played": songRows(
+        detail === "never-played" ? neverPlayed : detail ? [] : neverPlayed.slice(0, previewLimit),
+      ),
+    },
+    onContextMenu,
+  );
+
+  const renderSongCard = (
+    song: FileItem,
+    contextQueue: FileItem[],
+    list: string,
+    index: number,
+  ) => (
     <SongCard
       key={song.path}
+      selection={bind(list, index)}
       song={song}
       currentTrack={currentTrack}
       themeColor={themeColor}
@@ -257,7 +279,7 @@ export function HomeView({
         <FullGrid
           items={recentlyPlayed}
           getKey={(s, i) => `${s.path}-${i}`}
-          renderItem={(s) => renderSongCard(s, recentlyPlayed)}
+          renderItem={(s, i) => renderSongCard(s, recentlyPlayed, "recent", i)}
         />
       ),
     },
@@ -267,7 +289,7 @@ export function HomeView({
         <FullGrid
           items={mostPlayed}
           getKey={(s) => s.path}
-          renderItem={(s) => renderSongCard(s, mostPlayed)}
+          renderItem={(s, i) => renderSongCard(s, mostPlayed, "most-played", i)}
         />
       ),
     },
@@ -288,7 +310,7 @@ export function HomeView({
         <FullGrid
           items={neverPlayed}
           getKey={(s) => s.path}
-          renderItem={(s) => renderSongCard(s, neverPlayed)}
+          renderItem={(s, i) => renderSongCard(s, neverPlayed, "never-played", i)}
         />
       ),
     },
@@ -333,9 +355,9 @@ export function HomeView({
         <div className={styles.emptyState}>{emptyText}</div>
       ) : (
         <div className={styles.row}>
-          {songs.slice(0, previewLimit).map((song) => (
+          {songs.slice(0, previewLimit).map((song, i) => (
             <div className={styles.cardWrap} key={song.path}>
-              {renderSongCard(song, songs)}
+              {renderSongCard(song, songs, detailKey, i)}
             </div>
           ))}
         </div>

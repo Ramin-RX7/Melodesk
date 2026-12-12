@@ -17,6 +17,7 @@ export interface UserConfig {
   crossfadeSeconds: number;
   pauseFadeMs: number;
   removeCurrentSongBehavior: "prevent" | "play-next";
+  showSongSelectMenu: boolean;
   restoreSession: boolean;
   searchResultsPerCategory: number;
   navigationHistorySize: number;
@@ -206,6 +207,7 @@ export interface PlayRecord {
 }
 
 export type ContextMenuAction =
+  | { type: "select-song" }
   | { type: "play-next" }
   | { type: "go-to-album" }
   | { type: "go-to-artist"; artist: string }
@@ -218,6 +220,22 @@ export type GroupContextMenuAction =
   | { type: "group-play-next" }
   | { type: "group-add-to-playlist"; playlistId: string };
 
+export type BulkSongAction =
+  | {
+      type:
+        | "play-selection"
+        | "shuffle-selection"
+        | "play-next"
+        | "append-queue"
+        | "create-playlist"
+        | "remove-queue"
+        | "move-queue-next"
+        | "move-queue-end"
+        | "remove-playlist";
+    }
+  | { type: "add-playlist"; playlistId: string }
+  | { type: "favorites"; favorited: boolean };
+
 declare global {
   interface Window {
     api: {
@@ -229,7 +247,15 @@ declare global {
        */
       addLibraryFolders: (folders: string[]) => Promise<UserConfig>;
       getDirectoryTree: (dirPath: string) => Promise<FileItem[]>;
-      showSongContextMenu: (song: FileItem) => Promise<ContextMenuAction | null>;
+      showSongContextMenu: (
+        song: FileItem,
+        allowSelect?: boolean,
+      ) => Promise<ContextMenuAction | null>;
+      showBulkSongMenu: (options: {
+        count: number;
+        queue: boolean;
+        playlist: boolean;
+      }) => Promise<BulkSongAction | null>;
       showGroupContextMenu: (groupName: string) => Promise<GroupContextMenuAction | null>;
       getConfig: () => Promise<UserConfig>;
       updateConfig: (config: Partial<UserConfig>) => Promise<UserConfig>;
@@ -250,6 +276,11 @@ declare global {
       getPlaylist: (id: string) => Promise<Playlist | null>;
       createPlaylist: (name: string) => Promise<Playlist | null>;
       saveQueueAsPlaylist: (name: string, paths: string[]) => Promise<SaveQueueResult>;
+      removePlaylistEntries: (
+        id: string,
+        expectedPaths: string[],
+        indices: number[],
+      ) => Promise<boolean>;
       updatePlaylist: (
         id: string,
         data: Partial<
@@ -264,6 +295,7 @@ declare global {
       onPlaylistsChanged: (callback: () => void) => () => void;
       getFavorites: () => Promise<string[]>;
       setFavorite: (filePath: string, favorited: boolean) => Promise<boolean>;
+      setFavorites: (paths: string[], favorited: boolean) => Promise<boolean>;
       onFavoritesChanged: (callback: (ids: string[]) => void) => () => void;
       writeMetadata: (filePath: string, tags: TagEdits) => Promise<boolean>;
       getLyricsState: (filePath: string) => Promise<LyricsState>;

@@ -120,6 +120,65 @@ export function useQueue(currentTrack: FileItem | null) {
     setRepeatMode(nextMode);
   };
 
+  const appendToQueue = (tracks: FileItem[]) => {
+    setQueue((previous) => [...previous, ...tracks]);
+    if (isShuffle) setShuffledQueue((previous) => [...previous, ...tracks]);
+  };
+
+  const moveQueueEntries = (indices: number[], toEnd: boolean) => {
+    const selected = new Set(indices.filter((i) => i !== currentIndex && !!activeQueue[i]));
+    if (!selected.size) return;
+    const rows = activeQueue.map((track, index) => ({ track, index }));
+    const moving = rows.filter(({ index }) => selected.has(index));
+    const remaining = rows.filter(({ index }) => !selected.has(index));
+    const at = toEnd
+      ? remaining.length
+      : remaining.findIndex(({ index }) => index === currentIndex) + 1;
+    remaining.splice(at, 0, ...moving);
+    if (remaining.every(({ index }, i) => index === i)) return;
+    setShuffledQueue(remaining.map(({ track }) => track));
+    setCurrentIndex(remaining.findIndex(({ index }) => index === currentIndex));
+    if (!isCustomOrder) setCustomOrder(isShuffle ? "shuffle" : "normal");
+    setIsShuffle(true);
+  };
+
+  const removeQueueEntries = (indices: number[], allowCurrent: boolean) => {
+    const selected = new Set(
+      indices.filter((i) => !!activeQueue[i] && (allowCurrent || i !== currentIndex)),
+    );
+    if (!selected.size) return;
+    const occurrences = new Map<string, { count: number; selected: Set<number> }>();
+    const remaining = activeQueue.flatMap((track, index) => {
+      const entry = occurrences.get(track.path) ?? { count: 0, selected: new Set<number>() };
+      if (selected.has(index)) entry.selected.add(entry.count);
+      entry.count++;
+      occurrences.set(track.path, entry);
+      return selected.has(index) ? [] : [{ track, index }];
+    });
+    const counts = new Map<string, number>();
+    const withoutMatching = (tracks: FileItem[]) =>
+      tracks.filter(({ path }) => {
+        const occurrence = counts.get(path) ?? 0;
+        counts.set(path, occurrence + 1);
+        return !occurrences.get(path)?.selected.has(occurrence);
+      });
+    const next = remaining.map(({ track }) => track);
+    setQueue(isShuffle ? withoutMatching(queue) : next);
+    setShuffledQueue(isShuffle ? next : withoutMatching(shuffledQueue));
+    const removedCurrent = selected.has(currentIndex);
+    const nextIndex =
+      currentIndex < 0
+        ? -1
+        : removedCurrent
+          ? Math.min(
+              remaining.filter(({ index }) => index < currentIndex).length,
+              remaining.length - 1,
+            )
+          : remaining.findIndex(({ index }) => index === currentIndex);
+    setCurrentIndex(nextIndex);
+    return { removedCurrent, index: nextIndex, track: next[nextIndex] };
+  };
+
   return {
     queue,
     setQueue,
@@ -145,6 +204,9 @@ export function useQueue(currentTrack: FileItem | null) {
 
     moveInQueue,
     removeFromQueue,
+    appendToQueue,
+    moveQueueEntries,
+    removeQueueEntries,
     handleShuffleToggle,
     handleRepeatToggle,
   };

@@ -476,6 +476,7 @@ src/
 │   ├── usePlaybackPosition.ts       # usePlaybackPositionSaver: saves the position into the session for restore
 │   ├── useArtistPictures.ts         # All custom artist pictures in one IPC call (+ local update after edits)
 │   ├── useQueue.ts                  # Playback queue state, shuffle, repeat mode, current index
+│   ├── useSongSelection.ts          # Selection gestures and row snapshots for bulk song menus
 │   ├── usePlaybackController.ts     # Coordinates audio + queue; next/prev, end-of-track, queue mutations, file drop
 │   ├── useEqualizer.ts              # Web Audio 10-band EQ graph on the <audio> element; applies config gains
 │   ├── useFavorites.ts              # Favorite IDs shared by the playback bar and playlist, updated by IPC
@@ -597,7 +598,7 @@ src/
     │   │                            # get-favorites, set-favorite, broadcasts favorites-changed
     │   ├── artistHandlers.ts        # get-artist-info, get-artist-pictures (all, by name), update-artist-info,
     │   │                            #   select-artist-image, set-artist-picture
-    │   ├── menuHandlers.ts          # show-song-context-menu + show-group-context-menu
+    │   ├── menuHandlers.ts          # show-song-context-menu, show-group-context-menu, show-bulk-song-menu
     │   ├── shellHandlers.ts         # show-file-in-folder, open-external-url (http/https only)
     │   ├── sessionHandlers.ts       # get-session, save-session, clear-session, save-playback-position (send)
     │   └── trackerHandlers.ts       # record-play, get-play-counts, get-recent-plays
@@ -749,6 +750,7 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - **Adding songs to a playlist always goes through `window.api.addSongsToPlaylist(id, paths)`**, never `updatePlaylist` with a hand-built list. The main process asks about duplicates (add anyway / skip / cancel) and reports the result with a toast. Playlist changes are broadcast as `playlists-changed`, so open playlist pages reload by themselves.
 - **Save Queue as Playlist** snapshots the entire active queue when the naming dialog opens, previews the entries that will be skipped, and creates a playlist in one `window.api.saveQueueAsPlaylist(name, paths)` call. The main process revalidates library membership before writing and keeps the order and repeats.
 - **Favorites** is a built-in playlist whose membership changes through `window.api.setFavorite(path, favorited)`. Its dedicated playback bar and song menu actions share membership via `favorites-changed`. The usual playlist pickers list user playlists.
+- **Bulk song actions** use `hooks/useSongSelection.ts` to select within each displayed list. The `showSongSelectMenu` setting controls the mouse-only entry point. `show-bulk-song-menu` returns the chosen action. `set-favorites` saves one membership update, and `remove-playlist-entries` validates the saved order before removing selected occurrences.
 - **Artwork editing:** checked MP3s get embedded front covers and refresh through a library scan. Album display overrides and custom artist pictures have their own settings and stay referenced during art cache cleanup. After a successful display cover update or reset, broadcast `artwork-changed`.
 - **Playback transitions:** `gaplessPlayback`, `crossfadeSeconds` and `pauseFadeMs` are normalized by `utils/playbackSettings.ts`. Zero disables either duration setting. Gapless and Crossfade are exclusive. `utils/gaplessAudio.ts` verifies sample lengths for PCM WAV, FLAC and tagged MP3 before scheduling a gapless boundary.
 - **Artists:** use `artistsOf(song)` from `utils/metadata.ts` (never `metadata.artists` directly) for grouping and navigation. Songs without an artist tag belong to `UNKNOWN_ARTIST`, a special group listed last, without bio or picture editing. Album links are only offered for songs that have an album.

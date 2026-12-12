@@ -1,4 +1,5 @@
 import { FileItem, UserConfig } from "../../types";
+import { songRows, useSongSelection, type SongMenu } from "../../../hooks/useSongSelection";
 import { VirtualGrid } from "../VirtualGrid";
 import { SONG_CARD_HEIGHT, SongCard } from "./SongCard";
 import styles from "./GroupedView.module.css";
@@ -9,7 +10,7 @@ type Props = {
   config: UserConfig | null;
   themeColor: string;
   onSongClick: (song: FileItem) => void;
-  onContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
+  onContextMenu?: SongMenu;
 };
 
 export function SongGrid({
@@ -20,6 +21,7 @@ export function SongGrid({
   onSongClick,
   onContextMenu,
 }: Props) {
+  const bind = useSongSelection({ songs: songRows(songs) }, onContextMenu);
   const doubleClickToPlay = config?.doubleClickToPlay ?? true;
 
   return (
@@ -30,9 +32,10 @@ export function SongGrid({
         gap={25}
         estimateRowHeight={SONG_CARD_HEIGHT}
         getKey={(song) => song.path}
-        renderItem={(song) => (
+        renderItem={(song, index) => (
           <SongCard
             song={song}
+            selection={bind("songs", index)}
             currentTrack={currentTrack}
             themeColor={themeColor}
             onClick={() => {

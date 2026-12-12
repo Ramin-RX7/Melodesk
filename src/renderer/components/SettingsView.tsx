@@ -283,6 +283,13 @@ export function SettingsView({ config, setConfig, themeColor, confirm }: Props) 
 
       <Section title="Playback">
         <ToggleRow
+          label="Show Select in song menus"
+          description="Start selecting songs with the right-click menu. Ctrl or Cmd-click and Shift-click also select songs."
+          value={config.showSongSelectMenu ?? true}
+          themeColor={themeColor}
+          onChange={(showSongSelectMenu) => save({ showSongSelectMenu })}
+        />
+        <ToggleRow
           label="Double-click to play"
           description="Require a double-click to start a song instead of a single click"
           value={config.doubleClickToPlay}

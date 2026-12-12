@@ -8,6 +8,7 @@ type Props = {
   song: FileItem;
   currentTrack?: FileItem | null;
   themeColor: string;
+  selection?: React.HTMLAttributes<HTMLDivElement>;
   onClick: () => void;
   onDoubleClick: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
@@ -20,12 +21,14 @@ export function SongCard({
   song,
   currentTrack,
   themeColor,
+  selection,
   onClick,
   onDoubleClick,
   onContextMenu,
 }: Props) {
   return (
     <div
+      {...selection}
       className={styles.songCard}
       onClick={onClick}
       onDoubleClick={onDoubleClick}

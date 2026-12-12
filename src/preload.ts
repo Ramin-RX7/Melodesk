@@ -19,7 +19,9 @@ const api: Api = {
   selectDirectories: () => ipcRenderer.invoke("select-directories"),
   addLibraryFolders: (folders) => ipcRenderer.invoke("add-library-folders", folders),
   getDirectoryTree: (dirPath) => ipcRenderer.invoke("get-directory-tree", dirPath),
-  showSongContextMenu: (song) => ipcRenderer.invoke("show-song-context-menu", song),
+  showSongContextMenu: (song, allowSelect) =>
+    ipcRenderer.invoke("show-song-context-menu", song, allowSelect),
+  showBulkSongMenu: (options) => ipcRenderer.invoke("show-bulk-song-menu", options),
   showGroupContextMenu: (groupName) => ipcRenderer.invoke("show-group-context-menu", groupName),
   getConfig: () => ipcRenderer.invoke("get-config"),
   updateConfig: (config) => ipcRenderer.invoke("update-config", config),
@@ -45,6 +47,8 @@ const api: Api = {
   getPlaylist: (id) => ipcRenderer.invoke("get-playlist", id),
   createPlaylist: (name) => ipcRenderer.invoke("create-playlist", name),
   saveQueueAsPlaylist: (name, paths) => ipcRenderer.invoke("save-queue-as-playlist", name, paths),
+  removePlaylistEntries: (id, paths, indices) =>
+    ipcRenderer.invoke("remove-playlist-entries", id, paths, indices),
   updatePlaylist: (id, data) => ipcRenderer.invoke("update-playlist", id, data),
   deletePlaylist: (id) => ipcRenderer.invoke("delete-playlist", id),
   addSongsToPlaylist: (id, paths) => ipcRenderer.invoke("add-songs-to-playlist", id, paths),
@@ -52,6 +56,7 @@ const api: Api = {
   onPlaylistsChanged: (callback) => subscribe<void>("playlists-changed")(() => callback()),
   getFavorites: () => ipcRenderer.invoke("get-favorites"),
   setFavorite: (filePath, favorited) => ipcRenderer.invoke("set-favorite", filePath, favorited),
+  setFavorites: (paths, favorited) => ipcRenderer.invoke("set-favorites", paths, favorited),
   onFavoritesChanged: subscribe("favorites-changed"),
   writeMetadata: (filePath, tags) => ipcRenderer.invoke("write-metadata", filePath, tags),
   getLyricsState: (filePath) => ipcRenderer.invoke("get-lyrics-state", filePath),

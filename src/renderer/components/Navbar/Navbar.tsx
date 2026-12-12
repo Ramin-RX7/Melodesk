@@ -1,3 +1,4 @@
+import type { SongMenu } from "../../../hooks/useSongSelection";
 import React from "react";
 import { IoSettingsSharp } from "react-icons/io5";
 
@@ -17,7 +18,7 @@ type Props = {
   allTracks: FileItem[];
   config: UserConfig | null;
   onPlaySong: (song: FileItem, queue: FileItem[]) => void;
-  onSongContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
+  onSongContextMenu?: SongMenu;
   onGroupContextMenu?: (e: React.MouseEvent, name: string, songs: FileItem[]) => void;
   onGlobalSearchNavigate: (target: GlobalSearchNavTarget) => void;
   canGoBack: boolean;

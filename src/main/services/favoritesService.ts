@@ -24,13 +24,21 @@ export function getFavoriteSongId(filePath: unknown) {
 }
 
 export function setFavorite(filePath: unknown, favorited: unknown) {
-  if (typeof favorited !== "boolean") return "failed";
-  const id = getFavoriteSongId(filePath);
-  if (!id) return "failed";
-  const current = getFavorites();
-  if (current.includes(id) === favorited) return "unchanged";
+  if (!getFavoriteSongId(filePath)) return "failed";
+  return setFavorites([filePath], favorited);
+}
 
-  const next = favorited ? [id, ...current] : current.filter((entry) => entry !== id);
+export function setFavorites(paths: unknown, favorited: unknown) {
+  if (typeof favorited !== "boolean") return "failed";
+  if (!Array.isArray(paths) || !paths.length) return "failed";
+  const ids = new Set(paths.map(getFavoriteSongId).filter((id): id is string => !!id));
+  if (!ids.size) return "failed";
+  const current = getFavorites();
+  const currentIds = new Set(current);
+  const next = favorited
+    ? [...[...ids].reverse().filter((id) => !currentIds.has(id)), ...current]
+    : current.filter((id) => !ids.has(id));
+  if (next.length === current.length) return "unchanged";
   if (!writeJson(file, next)) return "failed";
   favorites = next;
   return "changed";

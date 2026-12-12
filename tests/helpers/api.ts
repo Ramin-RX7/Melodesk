@@ -81,6 +81,7 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     },
     getDirectoryTree: async () => [],
     showSongContextMenu: async () => null,
+    showBulkSongMenu: async () => null,
     showGroupContextMenu: async () => null,
     getConfig: async () => config,
     updateConfig: async (partial) => {
@@ -123,6 +124,8 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     onPlaylistsChanged: subscribe(listeners.playlistsChanged),
     getFavorites: async () => [],
     setFavorite: async () => false,
+    setFavorites: async () => false,
+    removePlaylistEntries: async () => false,
     onFavoritesChanged: subscribe(listeners.favoritesChanged),
     writeMetadata: async () => true,
     getLyricsState: async () => ({ status: "unsupported" }),

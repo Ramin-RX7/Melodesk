@@ -1,3 +1,4 @@
+import type { SongMenu } from "../../../hooks/useSongSelection";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { IoSearch, IoSwapVertical, IoShuffle, IoCreate, IoSave, IoImage } from "react-icons/io5";
 
@@ -48,7 +49,7 @@ type Props = {
 
   handleFileSelect: (song: FileItem, queue?: FileItem[]) => void;
   handleShufflePlay?: (songs: FileItem[]) => void;
-  onContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
+  onContextMenu?: SongMenu;
   onGroupContextMenu?: (e: React.MouseEvent, name: string, songs: FileItem[]) => void;
   onEditAlbumCover?: (name: string) => void;
   notify?: (message: AppNotification) => void;
