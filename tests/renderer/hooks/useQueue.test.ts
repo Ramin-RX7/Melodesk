@@ -59,6 +59,45 @@ describe("useQueue", () => {
     expect(result.current.currentIndex).toBe(-1);
   });
 
+  it.each(["normal", "shuffle", "custom"] as const)(
+    "undoes clearing a %s queue, restoring both orders and the same occurrence",
+    (mode) => {
+      const { result } = setup(a, [a, b, a, d], 2);
+      act(() => {
+        result.current.setShuffledQueue([b, a, d, a]);
+        result.current.setIsShuffle(mode !== "normal");
+        result.current.setCustomOrder(mode === "custom" ? "normal" : null);
+        result.current.setCurrentIndex(mode === "normal" ? 2 : 3);
+      });
+      let restore: () => boolean;
+      act(() => {
+        restore = result.current.clearQueue()!.undo.restore;
+      });
+      expect(result.current.activeQueue).toEqual([a]);
+      act(() => expect(restore()).toBe(true));
+      expect(result.current.queue).toEqual([a, b, a, d]);
+      expect(result.current.shuffledQueue).toEqual([b, a, d, a]);
+      expect(result.current.isShuffle).toBe(mode !== "normal");
+      expect(result.current.customOrder).toBe(mode === "custom" ? "normal" : null);
+      expect(result.current.currentIndex).toBe(mode === "normal" ? 2 : 3);
+      expect(restore!()).toBe(false);
+    },
+  );
+
+  it("expires Undo after an intervening queue edit even if the remaining entries match again", () => {
+    const { result } = setup(b, [a, b, d], 1);
+    let restore: () => boolean;
+    act(() => {
+      restore = result.current.removeFromQueue(0)!.undo.restore;
+    });
+    act(() => {
+      result.current.appendToQueue([c]);
+      result.current.setQueue([b, d]);
+    });
+    expect(restore!()).toBe(false);
+    expect(result.current.queue).toEqual([b, d]);
+  });
+
   it("turning shuffle off returns to the current song's place in the original order", () => {
     const { result } = setup(c, [a, b, c, d], 2);
     act(() => result.current.handleShuffleToggle());

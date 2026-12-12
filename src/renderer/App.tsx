@@ -106,8 +106,7 @@ export default function App() {
     setDetailsTrack((prev) => (prev ? replace(prev) : prev));
     setCurrentTrack((prev) => (prev ? replace(prev) : prev));
     setAllTracks((prev) => prev.map(replace));
-    setQueue((prev) => prev.map(replace));
-    setShuffledQueue((prev) => prev.map(replace));
+    refreshQueueTracks(replace);
   };
   const handleTrackUpdated = (track: FileItem) => updateTracks([track]);
 
@@ -169,7 +168,7 @@ export default function App() {
   useEqualizer(primaryAudioRef, config);
 
   // Queue and Playback States
-  const queueState = useQueue(currentTrack);
+  const queueState = useQueue(currentTrack, allTracks);
   const {
     queue,
     setQueue,
@@ -190,7 +189,7 @@ export default function App() {
     moveInQueue,
     appendToQueue,
     moveQueueEntries,
-    removeQueueEntries,
+    refreshQueueTracks,
     handleShuffleToggle,
     handleRepeatToggle,
   } = queueState;
@@ -210,6 +209,8 @@ export default function App() {
     playNextAndPlay,
     playNextMultiple,
     handleRemoveFromQueue,
+    handleRemoveQueueEntries,
+    handleClearQueue,
     relocateCurrent,
   } = usePlaybackController({
     config,
@@ -242,8 +243,7 @@ export default function App() {
       const fresh = refresh(currentTrack);
       if (fresh.path !== currentTrack.path) relocateCurrent(currentTrack.path, fresh.path);
     }
-    setQueue((prev) => prev.map(refresh));
-    setShuffledQueue((prev) => prev.map(refresh));
+    refreshQueueTracks(refresh);
     setCurrentTrack((prev) => (prev ? refresh(prev) : prev));
     setDetailsTrack((prev) => (prev ? refresh(prev) : prev));
     // Only when the library changes; the playing song is read as of that moment.
@@ -656,36 +656,23 @@ export default function App() {
         success = await window.api.setFavorites(libraryPaths, action.favorited);
         break;
       case "remove-playlist":
-        success =
-          !!selection.playlist &&
+        if (
+          selection.playlist &&
           (await window.api.removePlaylistEntries(
             selection.playlist.id,
             selection.playlist.paths,
             indexed,
-          ));
-        break;
+          ))
+        )
+          selection.clear();
+        return;
       case "move-queue-next":
       case "move-queue-end":
         if (selection.queue) moveQueueEntries(indexed, action.type === "move-queue-end");
         break;
       case "remove-queue": {
         if (!selection.queue) return;
-        const allowCurrent = config?.removeCurrentSongBehavior === "play-next";
-        const result = removeQueueEntries(indexed, allowCurrent);
-        if (!allowCurrent && indexed.includes(currentIndex)) {
-          showToast({
-            level: "info",
-            message: "The currently playing song was kept in the queue.",
-          });
-        }
-        if (result?.removedCurrent) {
-          if (result.track) playTrack(result.track, undefined, result.index);
-          else {
-            audioPlayerState.pausePlayback();
-            transport.clear();
-            setCurrentTrack(null);
-          }
-        }
+        handleRemoveQueueEntries(indexed);
         break;
       }
     }
@@ -953,13 +940,7 @@ export default function App() {
                     currentIndex={currentIndex}
                     themeColor={themeColor}
                     onPlayTrack={(track, index) => playTrack(track, undefined, index)}
-                    onClearQueue={() => {
-                      const kept = currentTrack ? [currentTrack] : [];
-                      setQueue(kept);
-                      setShuffledQueue(kept);
-                      setCurrentIndex(0);
-                      resetCustomOrder();
-                    }}
+                    onClearQueue={handleClearQueue}
                     onRemoveFromQueue={handleRemoveFromQueue}
                     onMoveInQueue={moveInQueue}
                     isCustomOrder={isCustomOrder}
@@ -1089,7 +1070,7 @@ export default function App() {
           }}
         />
       )}
-      <Toasts toasts={toasts} themeColor={themeColor} onDismiss={dismissToast} />
+      <Toasts toasts={toasts} themeColor={themeColor} onDismiss={dismissToast} mini={isMini} />
       <ConfirmDialog question={question} themeColor={themeColor} onAnswer={answerQuestion} />
     </div>
   );

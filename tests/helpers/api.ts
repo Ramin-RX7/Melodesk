@@ -123,6 +123,7 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     },
     addSongsToPlaylist: async () => null,
     removePlaylistDuplicates: async () => null,
+    undoPlaylistRemoval: async () => "stale",
     onPlaylistsChanged: subscribe(listeners.playlistsChanged),
     getFavorites: async () => [],
     setFavorite: async () => false,

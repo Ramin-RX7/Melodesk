@@ -6,6 +6,7 @@ import crypto from "crypto";
 
 import type { PlaylistExportPathMode, SaveQueueResult } from "../../renderer/types";
 import { BUILT_IN_PLAYLIST_NAMES } from "../../types/playlist";
+import { UNDO_DURATION_MS, type PlaylistUndoResult } from "../../types/undo";
 import { getCache } from "../services/cacheService";
 import { getConfig } from "../services/configService";
 import { getFavorites, setFavorite, setFavorites } from "../services/favoritesService";
@@ -37,6 +38,26 @@ interface Playlist {
   createdAt: string;
   updatedAt: string;
 }
+
+type PlaylistRemoval = {
+  owner: WebContents;
+  token: string;
+  expiresAt: number;
+  before: string[];
+  after: string[];
+  timer: ReturnType<typeof setTimeout>;
+};
+
+const pendingRemovals = new Map<string, PlaylistRemoval>();
+const sameSongs = (left: string[], right: string[]) =>
+  left.length === right.length && left.every((song, index) => song === right[index]);
+
+const expireRemoval = (id: string) => {
+  const pending = pendingRemovals.get(id);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pendingRemovals.delete(id);
+};
 
 const STRING_LITERAL = String.raw`"(?:[^"\\]|\\.)*"`;
 
@@ -190,8 +211,43 @@ const savePlaylist = (playlist: Playlist) => {
   if (!writeJson(path.join(PLAYLISTS_DIR, `${playlist.id}.json`), playlist, { pretty: true })) {
     return false;
   }
+  const pending = pendingRemovals.get(playlist.id);
+  if (pending && !sameSongs(playlist.songs, pending.after)) expireRemoval(playlist.id);
   broadcastPlaylistsChanged();
   return true;
+};
+
+const savePlaylistRemoval = (
+  owner: WebContents,
+  before: Playlist,
+  songs: string[],
+  message: string,
+) => {
+  const updated = { ...before, songs, updatedAt: new Date().toISOString() };
+  if (!savePlaylist(updated)) {
+    notify("error", "Couldn't save the playlist. Try again.");
+    return null;
+  }
+  if (!owner.isDestroyed()) {
+    const token = crypto.randomUUID();
+    const expiresAt = Date.now() + UNDO_DURATION_MS;
+    const timer = setTimeout(() => expireRemoval(before.id), UNDO_DURATION_MS);
+    timer.unref();
+    pendingRemovals.set(before.id, {
+      owner,
+      token,
+      expiresAt,
+      before: before.songs,
+      after: songs,
+      timer,
+    });
+    owner.send("notification", {
+      level: "success",
+      message,
+      playlistUndo: { playlistId: before.id, token, expiresAt },
+    });
+  }
+  return updated;
 };
 
 const createPlaylist = (name: string, songs: string[] = []) => {
@@ -354,13 +410,22 @@ export const replaceSongPaths = (replace: (songPath: string) => string) => {
   let changed = false;
   for (const playlist of getAllPlaylists()) {
     const songs = playlist.songs.map(replace);
-    if (songs.every((song, i) => song === playlist.songs[i])) continue;
-    writeJson(
-      path.join(PLAYLISTS_DIR, `${playlist.id}.json`),
-      { ...playlist, songs },
-      { pretty: true },
-    );
-    changed = true;
+    if (!sameSongs(songs, playlist.songs)) {
+      if (
+        !writeJson(
+          path.join(PLAYLISTS_DIR, `${playlist.id}.json`),
+          { ...playlist, songs },
+          { pretty: true },
+        )
+      )
+        continue;
+      changed = true;
+    }
+    const pending = pendingRemovals.get(playlist.id);
+    if (pending && sameSongs(playlist.songs, pending.after)) {
+      pending.before = pending.before.map(replace);
+      pending.after = songs;
+    }
   }
   if (changed) broadcastPlaylistsChanged();
 };
@@ -397,24 +462,55 @@ export function setupPlaylistHandlers() {
 
   ipcMain.handle(
     "remove-playlist-entries",
-    (_event, id: unknown, expected: unknown, indices: unknown) => {
+    ({ sender }, id: unknown, expected: unknown, indices: unknown) => {
+      const playlist = findPlaylist(id);
+      if (
+        !Array.isArray(expected) ||
+        !Array.isArray(indices) ||
+        !indices.length ||
+        [...indices].some((i) => !Number.isInteger(i) || i < 0 || i >= expected.length)
+      )
+        return false;
+      if (!playlist || !sameSongs(playlist.songs, expected)) {
+        notify("info", "This playlist changed. Choose the songs to remove again.");
+        return false;
+      }
+      const removed = new Set(indices);
+      return !!savePlaylistRemoval(
+        sender,
+        playlist,
+        playlist.songs.filter((_, i) => !removed.has(i)),
+        `Removed ${removed.size} ${removed.size === 1 ? "song" : "songs"} from "${playlist.name}".`,
+      );
+    },
+  );
+
+  ipcMain.handle(
+    "undo-playlist-removal",
+    ({ sender }, id: unknown, token: unknown): PlaylistUndoResult => {
+      if (!isPlaylistId(id)) return "stale";
+      const pending = pendingRemovals.get(id);
+      if (!pending || pending.owner !== sender || pending.token !== token) return "stale";
+      if (Date.now() >= pending.expiresAt) {
+        expireRemoval(id);
+        return "stale";
+      }
       const playlist = findPlaylist(id);
       if (
         !playlist ||
-        !Array.isArray(expected) ||
-        expected.length !== playlist.songs.length ||
-        playlist.songs.some((song, i) => song !== expected[i]) ||
-        !Array.isArray(indices) ||
-        !indices.length ||
-        [...indices].some((i) => !Number.isInteger(i) || i < 0 || i >= playlist.songs.length)
-      )
-        return false;
-      const removed = new Set(indices);
+        pendingRemovals.get(id) !== pending ||
+        !sameSongs(playlist.songs, pending.after)
+      ) {
+        expireRemoval(id);
+        return "stale";
+      }
       return savePlaylist({
         ...playlist,
-        songs: playlist.songs.filter((_, i) => !removed.has(i)),
+        songs: pending.before,
         updatedAt: new Date().toISOString(),
-      });
+      })
+        ? "restored"
+        : "write-failed";
     },
   );
 
@@ -534,6 +630,7 @@ export function setupPlaylistHandlers() {
         fs.unlinkSync(filePath);
       }
       fs.rmSync(`${filePath}.bak`, { force: true });
+      expireRemoval(id);
       broadcastPlaylistsChanged();
     } catch (error) {
       console.error("Failed to delete playlist:", error);
@@ -581,9 +678,14 @@ export function setupPlaylistHandlers() {
       notify("info", `Nothing was added to "${playlist.name}".`);
       return playlist;
     }
+    const current = findPlaylist(id);
+    if (!current || !sameSongs(current.songs, playlist.songs)) {
+      notify("info", "This playlist changed. Try adding the songs again.");
+      return null;
+    }
     const updated = {
-      ...playlist,
-      songs: [...playlist.songs, ...toAdd],
+      ...current,
+      songs: [...current.songs, ...toAdd],
       updatedAt: new Date().toISOString(),
     };
     if (!savePlaylist(updated)) {
@@ -621,12 +723,16 @@ export function setupPlaylistHandlers() {
     });
     if (response !== 0) return playlist;
 
-    const updated = { ...playlist, songs, updatedAt: new Date().toISOString() };
-    savePlaylist(updated);
-    notify(
-      "success",
-      `Removed ${removed} duplicate song${removed === 1 ? "" : "s"} from "${playlist.name}".`,
+    const current = findPlaylist(id);
+    if (!current || !sameSongs(current.songs, playlist.songs)) {
+      notify("info", "This playlist changed. Try removing duplicates again.");
+      return null;
+    }
+    return savePlaylistRemoval(
+      event.sender,
+      current,
+      songs,
+      `Removed ${removed} duplicate song${removed === 1 ? "" : "s"} from "${current.name}".`,
     );
-    return updated;
   });
 }

@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContextMenuAction, FileItem, Playlist } from "../../../src/renderer/types";
+import type { PlaylistUndo } from "../../../src/types/undo";
 import { FakeBrowserWindow } from "../../helpers/electron";
 import { freshMain, profilePath, seedUserData, useLibrary, waitFor } from "../../helpers/main";
 
@@ -19,7 +20,14 @@ beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
-const toasts = () => win.webContents.sentOn<{ level: string; message: string }>("notification");
+const toasts = () =>
+  win.webContents.sentOn<{ level: string; message: string; playlistUndo?: PlaylistUndo }>(
+    "notification",
+  );
+const undoRemoval = (request = toasts().at(-1)?.playlistUndo) => {
+  expect(request).toBeDefined();
+  return electron.invoke("undo-playlist-removal", request!.playlistId, request!.token);
+};
 const playlistFile = (id: string) => profilePath("playlists", `${id}.json`);
 
 /** Invokes a handler that asks the user, answering with the given button. */
@@ -48,6 +56,65 @@ it("removes selected playlist occurrences only when the stored song order still 
     songs: songs.slice(0, 2),
   });
   expect(await electron.invoke("remove-playlist-entries", playlist.id, songs, [0])).toBe(false);
+});
+
+it("undoes removals at the original positions while keeping newer playlist metadata", async () => {
+  const songs = ["/a.mp3", "/b.mp3", "/a.mp3", "/c.mp3", "/b.mp3"];
+  const playlist = await create("Mix", songs);
+  expect(await electron.invoke("remove-playlist-entries", playlist.id, songs, [0, 4])).toBe(true);
+  const request = toasts().at(-1)?.playlistUndo;
+  await electron.invoke("update-playlist", playlist.id, { name: "Renamed", sortBy: "title" });
+  expect(await undoRemoval(request)).toBe("restored");
+  expect(await electron.invoke("get-playlist", playlist.id)).toMatchObject({
+    songs,
+    name: "Renamed",
+    sortBy: "title",
+  });
+  expect(await undoRemoval(request)).toBe("stale");
+});
+
+it("rejects stale or expired Undo after another song edit or a passed deadline", async () => {
+  const songs = ["/a.mp3", "/b.mp3", "/c.mp3"];
+  const playlist = await create("Mix", songs);
+  await electron.invoke("remove-playlist-entries", playlist.id, songs, [0]);
+  const request = toasts().at(-1)?.playlistUndo;
+  await electron.invoke("update-playlist", playlist.id, { songs: [songs[2], songs[1]] });
+  await electron.invoke("update-playlist", playlist.id, { songs: songs.slice(1) });
+  expect(await undoRemoval(request)).toBe("stale");
+  await electron.invoke("remove-playlist-entries", playlist.id, songs.slice(1), [1]);
+  const expired = toasts().at(-1)!.playlistUndo!;
+  const now = vi.spyOn(Date, "now").mockReturnValue(expired.expiresAt);
+  try {
+    expect(await undoRemoval(expired)).toBe("stale");
+  } finally {
+    now.mockRestore();
+  }
+  expect(await electron.invoke("get-playlist", playlist.id)).toMatchObject({ songs: [songs[1]] });
+});
+
+it("offers no Undo after a failed removal and permits a retry after a failed restore", async () => {
+  const songs = ["/a.mp3", "/b.mp3"];
+  const playlist = await create("Mix", songs);
+  const failWrite = () =>
+    vi.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw Object.assign(new Error("disk failure"), { code: "EIO" });
+    });
+  let rename = failWrite();
+  try {
+    expect(await electron.invoke("remove-playlist-entries", playlist.id, songs, [1])).toBe(false);
+    expect(toasts().at(-1)?.playlistUndo).toBeUndefined();
+  } finally {
+    rename.mockRestore();
+  }
+  expect(await electron.invoke("remove-playlist-entries", playlist.id, songs, [1])).toBe(true);
+  rename = failWrite();
+  try {
+    expect(await undoRemoval()).toBe("write-failed");
+  } finally {
+    rename.mockRestore();
+  }
+  expect(await undoRemoval()).toBe("restored");
+  expect(await electron.invoke("get-playlist", playlist.id)).toMatchObject({ songs });
 });
 
 it("saves a batch of library favorites with one broadcast", async () => {
@@ -570,6 +637,22 @@ describe("remove-playlist-duplicates", () => {
     const p = await create("Mix", ["/m/a.mp3", "/m/b.mp3", "/m/a.mp3"]);
     const { result } = await answering<Playlist>(0, "remove-playlist-duplicates", p.id);
     expect(result.songs).toEqual(["/m/a.mp3", "/m/b.mp3"]);
+    expect(await undoRemoval()).toBe("restored");
+    expect(await electron.invoke("get-playlist", p.id)).toMatchObject({ songs: p.songs });
+  });
+
+  it("does not commit an older list after the confirmation when songs changed", async () => {
+    const p = await create("Mix", ["/a.mp3", "/a.mp3"]);
+    const attempt = electron.invoke("remove-playlist-duplicates", p.id);
+    const request = await waitFor(() =>
+      win.webContents.sentOn<{ id: number }>("confirm-request").at(-1),
+    );
+    const songs = [...p.songs, "/b.mp3"];
+    await electron.invoke("update-playlist", p.id, { songs });
+    electron.send("confirm-response", request.id, 0);
+    expect(await attempt).toBeNull();
+    expect(await electron.invoke("get-playlist", p.id)).toMatchObject({ songs });
+    expect(toasts().at(-1)?.playlistUndo).toBeUndefined();
   });
 
   it("changes nothing when cancelled", async () => {

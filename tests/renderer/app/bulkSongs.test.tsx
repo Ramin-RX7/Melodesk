@@ -77,10 +77,27 @@ it("honors current-track removal settings", async () => {
 });
 
 it("continues at the next surviving queue occurrence when current-track removal is enabled", async () => {
-  const { api, audio } = await start({ config: { removeCurrentSongBehavior: "play-next" } });
+  const { api, audio, user } = await start({ config: { removeCurrentSongBehavior: "play-next" } });
   await selectAndApply(api, { type: "remove-queue" }, [0, 1]);
   await waitFor(() => expect(names()).toEqual(["First song", "Third song"]));
   expect(audio.getAttribute("src")).toContain(encodeURIComponent(first.path.replace(/\\/g, "/")));
+  const source = audio.getAttribute("src");
+  audio.currentTime = 8;
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(names()).toEqual(["First song", "Second song", "First song", "Third song"]);
+  expect(queueRows().findIndex((row) => row.dataset.active === "true")).toBe(2);
+  expect(audio.getAttribute("src")).toBe(source);
+  expect(audio.currentTime).toBe(8);
+});
+
+it("offers Undo for Clear Queue after leaving the queue page", async () => {
+  const { user } = await start();
+  await user.click(main().getByRole("button", { name: "Clear Queue" }));
+  expect(names()).toEqual(["Second song"]);
+  await user.click(within(screen.getByRole("navigation")).getByText("Home"));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await user.click(within(screen.getByRole("navigation")).getByText("Queue"));
+  expect(names()).toEqual(["First song", "Second song", "First song", "Third song"]);
 });
 
 it("shuffles only the selected occurrences", async () => {

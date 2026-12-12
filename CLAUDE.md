@@ -315,6 +315,8 @@ The whole library is sent to the renderer in one message after each scan. That's
 
 `useToasts` (in `App.tsx`) owns the toast list; `components/Toasts` renders it bottom-right, above the playback bar. Levels are `info`, `success` and `error` (shown 5 s, 4 s and 9 s).
 
+Queue and custom playlist removals can offer a 10-second Undo toast (`src/types/undo.ts`). Queue undo lives in the renderer and restores both orders without reloading playback. Playlist undo lives in the main process and uses a window-owned token. A later change to the same list's entries or order invalidates that undo.
+
 - **From the renderer:** `showToast({ level, message })`, passed down as needed (`usePlaybackController` gets it as `notify`).
 - **From the main process:** `notify(level, message)` from `main/services/notifyService.ts`. It sends `notification` to every window, and `useToasts` subscribes through `window.api.onNotification`. Notifications raised before the renderer is listening (e.g. a damaged file found at startup) are queued and fetched once with `take-pending-notifications`.
 
@@ -592,7 +594,7 @@ src/
     │   ├── metadataHandlers.ts      # get-metadata (incl. hash), write-metadata (node-id3; library MP3s only)
     │   ├── lyricsHandlers.ts        # get-lyrics-state, fetch-lyrics, save-lyrics (library MP3s only)
     │   ├── playlistHandlers.ts      # get-playlists, get-playlist, create-playlist, save-queue-as-playlist,
-    │   │                            #   import-playlist, export-playlist,
+    │   │                            #   import-playlist, export-playlist, undo-playlist-removal,
     │   │                            #   update-playlist, delete-playlist,
     │   │                            #   add-songs-to-playlist (duplicate dialog), remove-playlist-duplicates (confirm);
     │   │                            #   broadcasts playlists-changed; loadPlaylistFile() repairs damaged files

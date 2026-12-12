@@ -120,6 +120,7 @@ export interface LibraryScanStatus {
 export interface AppNotification {
   level: "info" | "success" | "error";
   message: string;
+  playlistUndo?: import("../types/undo").PlaylistUndo;
 }
 
 /** Tag changes written to an MP3 file (write-metadata). */
@@ -300,6 +301,10 @@ declare global {
       addSongsToPlaylist: (id: string, paths: string[]) => Promise<Playlist | null>;
       /** Asks for confirmation; resolves to the (possibly unchanged) playlist. */
       removePlaylistDuplicates: (id: string) => Promise<Playlist | null>;
+      undoPlaylistRemoval: (
+        id: string,
+        token: string,
+      ) => Promise<import("../types/undo").PlaylistUndoResult>;
       onPlaylistsChanged: (callback: () => void) => () => void;
       getFavorites: () => Promise<string[]>;
       setFavorite: (filePath: string, favorited: boolean) => Promise<boolean>;

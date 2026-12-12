@@ -299,16 +299,15 @@ export function PlaylistView({
 
   const handleRemoveDuplicates = async () => {
     if (!selectedPlaylist || selectedPlaylist.isFixed) return;
-    const updated = await window.api.removePlaylistDuplicates(selectedPlaylist.id);
-    if (updated) setPlaylists(playlists.map((p) => (p.id === updated.id ? updated : p)));
+    await window.api.removePlaylistDuplicates(selectedPlaylist.id);
   };
 
   const handleRemoveSong = async (indexToRemove: number) => {
     if (!selectedPlaylist || selectedPlaylist.isFixed) return;
-    const newSongs = selectedPlaylist.songs.filter((_, i) => i !== indexToRemove);
     try {
-      const updated = await window.api.updatePlaylist(selectedPlaylist.id, { songs: newSongs });
-      setPlaylists(playlists.map((p) => (p.id === updated.id ? updated : p)));
+      await window.api.removePlaylistEntries(selectedPlaylist.id, selectedPlaylist.songs, [
+        indexToRemove,
+      ]);
     } catch (error) {
       console.error("Failed to remove song:", error);
     }

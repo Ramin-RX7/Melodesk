@@ -35,6 +35,22 @@ describe("useToasts", () => {
     expect(messages(result.current.toasts)).toEqual(["m3", "m4", "m5", "m6"]);
   });
 
+  it("keeps the latest Undo per list available for ten seconds through routine messages", () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useToasts());
+    const undo = { key: "queue", expiresAt: Date.now() + 10_000, run: () => true };
+    act(() => {
+      result.current.showToast({ level: "success", message: "first" }, undo);
+      result.current.showToast({ level: "success", message: "second" }, undo);
+      for (let i = 0; i < 5; i++) result.current.showToast({ level: "info", message: `m${i}` });
+    });
+    expect(messages(result.current.toasts)).toEqual(["second", "m2", "m3", "m4"]);
+    act(() => vi.advanceTimersByTime(9999));
+    expect(messages(result.current.toasts)).toEqual(["second"]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current.toasts).toEqual([]);
+  });
+
   it("dismissing a toast removes it at once", () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useToasts());

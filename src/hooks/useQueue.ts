@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useCallback, useRef, useState, type SetStateAction } from "react";
 
 import { FileItem } from "../renderer/types";
 import { shuffleArray } from "../utils/array";
 import { RepeatMode, REPEAT_MODES } from "../types/queue";
+import { UNDO_DURATION_MS } from "../types/undo";
 
 /** A queue reordered by hand: the mode the user was in before ("normal" or "shuffle"). */
 export type CustomOrder = "normal" | "shuffle" | null;
 
-export function useQueue(currentTrack: FileItem | null) {
-  const [queue, setQueue] = useState<FileItem[]>([]);
+export function useQueue(currentTrack: FileItem | null, libraryTracks: FileItem[] = []) {
+  const [queue, writeQueue] = useState<FileItem[]>([]);
 
   const [currentIndex, setCurrentIndex] = useState(-1);
 
@@ -16,7 +17,7 @@ export function useQueue(currentTrack: FileItem | null) {
 
   const [isShuffle, setIsShuffle] = useState(false);
 
-  const [shuffledQueue, setShuffledQueue] = useState<FileItem[]>([]);
+  const [shuffledQueue, writeShuffledQueue] = useState<FileItem[]>([]);
 
   // The queue has three orders: normal (`queue`, never reordered by hand), shuffled and custom.
   // Shuffled and custom both live in `shuffledQueue` (`isShuffle` = that list is playing), so
@@ -27,6 +28,48 @@ export function useQueue(currentTrack: FileItem | null) {
 
   const activeQueue = isShuffle ? shuffledQueue : queue;
   const isCustomOrder = customOrder !== null;
+
+  const revision = useRef(0);
+  const playback = useRef({ currentIndex, currentTrack, libraryTracks });
+  playback.current = { currentIndex, currentTrack, libraryTracks };
+
+  const setQueue = useCallback((next: SetStateAction<FileItem[]>) => {
+    revision.current++;
+    writeQueue(next);
+  }, []);
+
+  const setShuffledQueue = useCallback((next: SetStateAction<FileItem[]>) => {
+    revision.current++;
+    writeShuffledQueue(next);
+  }, []);
+
+  const refreshQueueTracks = useCallback((refresh: (track: FileItem) => FileItem) => {
+    writeQueue((previous) => previous.map(refresh));
+    writeShuffledQueue((previous) => previous.map(refresh));
+  }, []);
+
+  const rememberRemoval = (remainingIndices: number[]) => {
+    const expected = ++revision.current;
+    const expiresAt = Date.now() + UNDO_DURATION_MS;
+    return {
+      expiresAt,
+      restore: () => {
+        if (revision.current !== expected || Date.now() >= expiresAt) return false;
+        revision.current++;
+        const latest = playback.current;
+        const byPath = new Map(latest.libraryTracks.map((track) => [track.path, track]));
+        const byId = new Map(latest.libraryTracks.map((track) => [track.hash, track]));
+        const refresh = (track: FileItem) =>
+          byPath.get(track.path) ?? (track.hash ? byId.get(track.hash) : undefined) ?? track;
+        writeQueue(queue.map(refresh));
+        writeShuffledQueue(shuffledQueue.map(refresh));
+        setIsShuffle(isShuffle);
+        setCustomOrder(customOrder);
+        setCurrentIndex(latest.currentTrack ? (remainingIndices[latest.currentIndex] ?? -1) : -1);
+        return true;
+      },
+    };
+  };
 
   // A new queue (a list played, shuffle play, queue cleared) drops the custom order and goes back
   // to the mode the user was in before. Returns whether that mode is shuffle.
@@ -57,6 +100,7 @@ export function useQueue(currentTrack: FileItem | null) {
   };
 
   const handleShuffleToggle = () => {
+    revision.current++;
     // From a custom order, the button goes back to the normal order.
     if (isCustomOrder) {
       setCustomOrder(null);
@@ -83,37 +127,6 @@ export function useQueue(currentTrack: FileItem | null) {
     setIsShuffle((prev) => !prev);
   };
 
-  // Removes the row at `indexToRemove` from the visible (active) queue, plus the matching entry
-  // of the other list. A song can be queued more than once, so "matching" means the same
-  // occurrence: removing the 2nd copy here removes the 2nd copy there.
-  const removeFromQueue = (indexToRemove: number) => {
-    const trackToRemove = activeQueue[indexToRemove];
-    if (!trackToRemove) return;
-
-    const occurrence = activeQueue
-      .slice(0, indexToRemove)
-      .filter((t) => t.path === trackToRemove.path).length;
-    const removeOccurrence = (list: FileItem[]) => {
-      const positions = list.flatMap((t, i) => (t.path === trackToRemove.path ? [i] : []));
-      const target = positions[Math.min(occurrence, positions.length - 1)];
-      return target === undefined ? list : list.filter((_, i) => i !== target);
-    };
-
-    if (isShuffle) {
-      setShuffledQueue(shuffledQueue.filter((_, i) => i !== indexToRemove));
-      setQueue(removeOccurrence(queue));
-    } else {
-      setQueue(queue.filter((_, i) => i !== indexToRemove));
-      setShuffledQueue(removeOccurrence(shuffledQueue));
-    }
-
-    if (indexToRemove < currentIndex) {
-      setCurrentIndex(currentIndex - 1);
-    } else if (indexToRemove === currentIndex && currentIndex >= activeQueue.length - 1) {
-      setCurrentIndex(activeQueue.length - 2);
-    }
-  };
-
   const handleRepeatToggle = () => {
     const currentIndex = REPEAT_MODES.indexOf(repeatMode);
     const nextMode = REPEAT_MODES[(currentIndex + 1) % REPEAT_MODES.length];
@@ -121,6 +134,7 @@ export function useQueue(currentTrack: FileItem | null) {
   };
 
   const appendToQueue = (tracks: FileItem[]) => {
+    if (!tracks.length) return;
     setQueue((previous) => [...previous, ...tracks]);
     if (isShuffle) setShuffledQueue((previous) => [...previous, ...tracks]);
   };
@@ -142,7 +156,7 @@ export function useQueue(currentTrack: FileItem | null) {
     setIsShuffle(true);
   };
 
-  const removeQueueEntries = (indices: number[], allowCurrent: boolean) => {
+  const removeQueueEntries = (indices: number[], allowCurrent: boolean, singleRow = false) => {
     const selected = new Set(
       indices.filter((i) => !!activeQueue[i] && (allowCurrent || i !== currentIndex)),
     );
@@ -155,16 +169,29 @@ export function useQueue(currentTrack: FileItem | null) {
       occurrences.set(track.path, entry);
       return selected.has(index) ? [] : [{ track, index }];
     });
-    const counts = new Map<string, number>();
-    const withoutMatching = (tracks: FileItem[]) =>
-      tracks.filter(({ path }) => {
-        const occurrence = counts.get(path) ?? 0;
-        counts.set(path, occurrence + 1);
-        return !occurrences.get(path)?.selected.has(occurrence);
-      });
+    const inactive = isShuffle ? queue : shuffledQueue;
+    const byPath = new Map<string, number[]>();
+    inactive.forEach(({ path }, index) => {
+      const positions = byPath.get(path) ?? [];
+      positions.push(index);
+      byPath.set(path, positions);
+    });
+    const removedInactive = new Set<number>();
+    for (const [path, { selected }] of occurrences) {
+      const positions = byPath.get(path);
+      if (!positions?.length) continue;
+      for (const occurrence of selected) {
+        // A single-row removal historically removes the last matching inactive copy if that
+        // order has fewer copies (for example after toggling shuffle).
+        const index =
+          positions[singleRow ? Math.min(occurrence, positions.length - 1) : occurrence];
+        if (index !== undefined) removedInactive.add(index);
+      }
+    }
+    const inactiveNext = inactive.filter((_, index) => !removedInactive.has(index));
     const next = remaining.map(({ track }) => track);
-    setQueue(isShuffle ? withoutMatching(queue) : next);
-    setShuffledQueue(isShuffle ? next : withoutMatching(shuffledQueue));
+    writeQueue(isShuffle ? inactiveNext : next);
+    writeShuffledQueue(isShuffle ? next : inactiveNext);
     const removedCurrent = selected.has(currentIndex);
     const nextIndex =
       currentIndex < 0
@@ -176,7 +203,33 @@ export function useQueue(currentTrack: FileItem | null) {
             )
           : remaining.findIndex(({ index }) => index === currentIndex);
     setCurrentIndex(nextIndex);
-    return { removedCurrent, index: nextIndex, track: next[nextIndex] };
+    return {
+      removedCurrent,
+      index: nextIndex,
+      track: next[nextIndex],
+      count: selected.size,
+      undo: rememberRemoval(remaining.map(({ index }) => index)),
+    };
+  };
+
+  const removeFromQueue = (index: number) => removeQueueEntries([index], true, true);
+
+  const clearQueue = () => {
+    const kept = currentTrack ? [currentTrack] : [];
+    const keptIndex =
+      currentTrack && activeQueue[currentIndex]?.path === currentTrack.path ? currentIndex : -1;
+    const count = Math.max(
+      activeQueue.length - Number(keptIndex >= 0),
+      queue.length - kept.length,
+      shuffledQueue.length - kept.length,
+    );
+    if (count === 0 && !isCustomOrder && activeQueue.length === kept.length) return;
+    writeQueue(kept);
+    writeShuffledQueue(kept);
+    setCurrentIndex(kept.length ? 0 : -1);
+    resetCustomOrder();
+    if (count > 0) return { count, undo: rememberRemoval(kept.length ? [keptIndex] : []) };
+    revision.current++;
   };
 
   return {
@@ -194,6 +247,7 @@ export function useQueue(currentTrack: FileItem | null) {
 
     shuffledQueue,
     setShuffledQueue,
+    refreshQueueTracks,
 
     activeQueue,
 
@@ -207,6 +261,7 @@ export function useQueue(currentTrack: FileItem | null) {
     appendToQueue,
     moveQueueEntries,
     removeQueueEntries,
+    clearQueue,
     handleShuffleToggle,
     handleRepeatToggle,
   };

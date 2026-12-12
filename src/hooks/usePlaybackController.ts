@@ -4,6 +4,7 @@ import { AppNotification, FileItem, UserConfig } from "../renderer/types";
 import { shuffleArray } from "../utils/array";
 import { useAudioPlayer } from "./useAudioPlayer";
 import { useQueue } from "./useQueue";
+import type { UndoAction } from "./useToasts";
 
 type Props = {
   config: UserConfig | null;
@@ -12,7 +13,7 @@ type Props = {
 
   currentTrack: FileItem | null;
   setCurrentTrack: (track: FileItem | null) => void;
-  notify: (notification: AppNotification) => void;
+  notify: (notification: AppNotification, undo?: UndoAction) => void;
 };
 
 export function usePlaybackController({
@@ -34,6 +35,8 @@ export function usePlaybackController({
     activeQueue,
     setIsShuffle,
     removeFromQueue,
+    removeQueueEntries,
+    clearQueue,
     resetCustomOrder,
     repeatMode,
   } = queueState;
@@ -437,30 +440,50 @@ export function usePlaybackController({
     setQueue(newQueue);
   };
 
-  const handleRemoveFromQueue = (index: number) => {
-    if (index !== currentIndex) {
-      removeFromQueue(index);
-      return;
+  const offerQueueUndo = (
+    { count, undo }: NonNullable<ReturnType<typeof clearQueue>>,
+    message = `Removed ${count} ${count === 1 ? "song" : "songs"} from queue.`,
+  ) => {
+    notify(
+      { level: "success", message },
+      {
+        key: "queue",
+        expiresAt: undo.expiresAt,
+        run: () => {
+          if (!undo.restore()) {
+            notify({ level: "info", message: "Undo is no longer available for the queue." });
+          }
+          return true;
+        },
+      },
+    );
+  };
+
+  const handleQueueRemoval = (indices: number[], singleRow: boolean) => {
+    const allowCurrent = config?.removeCurrentSongBehavior === "play-next";
+    if (!allowCurrent && indices.includes(currentIndex) && !singleRow) {
+      notify({ level: "info", message: "The currently playing song was kept in the queue." });
     }
-
-    const behavior = config?.removeCurrentSongBehavior ?? "prevent";
-    if (behavior === "prevent") return;
-
-    // "play-next": remove current song and play what comes next
-    const newActiveQueue = activeQueue.filter((_, i) => i !== index);
-    const nextIndex = Math.min(index, newActiveQueue.length - 1);
-    const nextTrack = nextIndex >= 0 ? newActiveQueue[nextIndex] : null;
-
-    removeFromQueue(index);
-
-    if (nextTrack) {
-      playTrack(nextTrack, undefined, nextIndex);
+    const result = singleRow
+      ? allowCurrent || indices[0] !== currentIndex
+        ? removeFromQueue(indices[0])
+        : undefined
+      : removeQueueEntries(indices, allowCurrent);
+    if (!result) return;
+    offerQueueUndo(result);
+    if (!result.removedCurrent) return;
+    if (result.track) {
+      playTrack(result.track, undefined, result.index);
     } else {
       setCurrentTrack(null);
-      setCurrentIndex(-1);
       transport.clear();
       setIsPlaying(false);
     }
+  };
+
+  const handleClearQueue = () => {
+    const result = clearQueue();
+    if (result) offerQueueUndo(result, "Cleared queue.");
   };
 
   return {
@@ -473,7 +496,9 @@ export function usePlaybackController({
     playNext,
     playNextAndPlay,
     playNextMultiple,
-    handleRemoveFromQueue,
+    handleRemoveFromQueue: (index: number) => handleQueueRemoval([index], true),
+    handleRemoveQueueEntries: (indices: number[]) => handleQueueRemoval(indices, false),
+    handleClearQueue,
     handleAudioError,
     handleAudioPlay,
     handleAudioPlaying,

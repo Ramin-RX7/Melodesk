@@ -10,6 +10,11 @@
   pointer-events: none;
 }
 
+.mini {
+  bottom: 8px;
+  right: 8px;
+}
+
 .toast {
   display: flex;
   align-items: flex-start;
@@ -49,6 +54,22 @@
 
 .close:hover {
   color: var(--textPrimary);
+}
+
+.undo {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--textPrimary);
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.undo:hover {
+  background: var(--bgHover);
 }
 
 @keyframes slide-in {

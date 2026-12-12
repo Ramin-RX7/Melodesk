@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AppNotification } from "../renderer/types";
 
-export type Toast = AppNotification & { id: number };
+export type UndoAction = {
+  key: string;
+  expiresAt: number;
+  run: () => boolean | Promise<boolean>;
+};
+
+export type Toast = AppNotification & { id: number; undo?: UndoAction };
 
 const DURATION_MS: Record<AppNotification["level"], number> = {
   info: 5000,
@@ -24,21 +30,62 @@ export function useToasts() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const showToast = useCallback(
-    (notification: AppNotification) => {
+  const enqueue = useCallback(
+    (notification: AppNotification, undo?: UndoAction) => {
+      const duration = undo ? undo.expiresAt - Date.now() : DURATION_MS[notification.level];
+      if (duration <= 0) return;
       const id = nextId.current++;
-      setToasts((prev) => [...prev, { ...notification, id }].slice(-MAX_VISIBLE));
+      setToasts((prev) => {
+        const next = [
+          ...prev.filter((t) => !undo || t.undo?.key !== undo.key),
+          { ...notification, id, undo },
+        ];
+        // Routine messages must not cut short an available undo.
+        const ordinary = next.filter((t) => !t.undo).map((t) => t.id);
+        const slots = Math.max(0, MAX_VISIBLE - (next.length - ordinary.length));
+        const visible = new Set(ordinary.slice(Math.max(0, ordinary.length - slots)));
+        return next.filter((t) => t.undo || visible.has(t.id));
+      });
       timers.current.set(
         id,
-        setTimeout(() => dismissToast(id), DURATION_MS[notification.level]),
+        setTimeout(() => dismissToast(id), duration),
       );
     },
     [dismissToast],
   );
 
+  const showToast = useCallback(
+    (notification: AppNotification, undo?: UndoAction) => {
+      const request = notification.playlistUndo;
+      if (!request) {
+        enqueue(notification, undo);
+        return;
+      }
+      enqueue(notification, {
+        key: `playlist:${request.playlistId}`,
+        expiresAt: request.expiresAt,
+        run: async () => {
+          const result = await window.api
+            .undoPlaylistRemoval(request.playlistId, request.token)
+            .catch(() => "write-failed" as const);
+          if (result === "restored") return true;
+          if (result === "write-failed") {
+            enqueue({ level: "error", message: "Couldn't restore the playlist. Try Undo again." });
+            return false;
+          }
+          enqueue({ level: "info", message: "Undo is no longer available for this playlist." });
+          return true;
+        },
+      });
+    },
+    [enqueue],
+  );
+
   useEffect(() => {
     const unsubscribe = window.api.onNotification(showToast);
-    window.api.takePendingNotifications().then((pending) => pending.forEach(showToast));
+    window.api
+      .takePendingNotifications()
+      .then((pending) => pending.forEach((notification) => showToast(notification)));
     return unsubscribe;
   }, [showToast]);
 

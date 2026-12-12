@@ -55,6 +55,7 @@ const api: Api = {
   deletePlaylist: (id) => ipcRenderer.invoke("delete-playlist", id),
   addSongsToPlaylist: (id, paths) => ipcRenderer.invoke("add-songs-to-playlist", id, paths),
   removePlaylistDuplicates: (id) => ipcRenderer.invoke("remove-playlist-duplicates", id),
+  undoPlaylistRemoval: (id, token) => ipcRenderer.invoke("undo-playlist-removal", id, token),
   onPlaylistsChanged: (callback) => subscribe<void>("playlists-changed")(() => callback()),
   getFavorites: () => ipcRenderer.invoke("get-favorites"),
   setFavorite: (filePath, favorited) => ipcRenderer.invoke("set-favorite", filePath, favorited),

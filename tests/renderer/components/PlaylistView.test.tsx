@@ -169,14 +169,22 @@ describe("removing and reordering songs", () => {
     const { user, onPlayTrack } = await openPlaylist({ songs: [one.path, two.path, one.path] });
     const copies = screen.getAllByText("One").map((el) => el.closest("[draggable]") as HTMLElement);
     await user.click(removeButton(copies[1]));
-    expect(savedSongs()).toEqual([one.path, two.path]);
+    expect(fakeApi().removePlaylistEntries).toHaveBeenCalledWith(
+      "mix",
+      [one.path, two.path, one.path],
+      [2],
+    );
     expect(onPlayTrack).not.toHaveBeenCalled();
   });
 
   it("removes the chosen song when the playlist has a song no longer in the library", async () => {
     const { user } = await openPlaylist({ songs: [one.path, MISSING, two.path, three.path] });
     await user.click(removeButton(row("Three")));
-    expect(savedSongs()).toEqual([one.path, MISSING, two.path]);
+    expect(fakeApi().removePlaylistEntries).toHaveBeenCalledWith(
+      "mix",
+      [one.path, MISSING, two.path, three.path],
+      [3],
+    );
   });
 
   it("reorders songs by dragging", async () => {
