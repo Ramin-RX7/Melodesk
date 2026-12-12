@@ -15,9 +15,14 @@ import styles from "./GroupedView.module.css";
 import { GroupList } from "./GroupList";
 import { SongGrid } from "./SongGrid";
 
-import { getFilteredSongs, getGroupEntries } from "./groupedView.utils";
+import {
+  getArtistDiscography,
+  getArtistDisplay,
+  getFilteredSongs,
+  getGroupEntries,
+} from "./groupedView.utils";
 
-import { GroupSortBy, GroupType, SelectedGroup } from "./types";
+import { ArtistDetailOptions, GroupSortBy, GroupType, SelectedGroup } from "./types";
 
 type Props = {
   type: GroupType;
@@ -28,6 +33,8 @@ type Props = {
   searchQuery: string;
   sortBy: GroupSortBy;
   sortDescending: boolean;
+  artistDetail: ArtistDetailOptions;
+  onArtistDetailChange: (options: ArtistDetailOptions) => void;
 
   currentTrack?: FileItem | null;
 
@@ -64,6 +71,8 @@ export function GroupedView({
   searchQuery,
   sortBy,
   sortDescending,
+  artistDetail,
+  onArtistDetailChange,
 
   currentTrack,
 
@@ -158,12 +167,25 @@ export function GroupedView({
   // Both walk the whole library, so they're only recomputed when their inputs change, not on
   // every redraw (playback, toasts…).
   const minSongsForAlbum = config?.minSongsForAlbum;
+  const artistName = type === "artist" ? selectedGroup?.name : undefined;
+  const discography = useMemo(
+    () =>
+      artistName === undefined
+        ? undefined
+        : getArtistDiscography(allTracks, artistName, minSongsForAlbum ?? 0),
+    [allTracks, artistName, minSongsForAlbum],
+  );
+  const artistDisplay = useMemo(
+    () => discography && getArtistDisplay(discography, searchQuery, artistDetail),
+    [discography, searchQuery, artistDetail],
+  );
   const songs = useMemo(
     () =>
-      selectedGroup
+      artistDisplay?.songs ??
+      (selectedGroup
         ? getFilteredSongs(allTracks, selectedGroup.name, type, searchQuery, sortDescending)
-        : [],
-    [allTracks, selectedGroup, type, searchQuery, sortDescending],
+        : []),
+    [allTracks, artistDisplay, selectedGroup, type, searchQuery, sortDescending],
   );
   const entries = useMemo(
     () =>
@@ -205,16 +227,24 @@ export function GroupedView({
     return (
       <div className={styles.container}>
         {/* HEADER */}
-        <div className={styles.header}>
+        <div className={discography ? `${styles.header} ${styles.artistHeader}` : styles.header}>
           <div className={styles.headerLeft}>
             <button className={styles.backButton} onClick={onGoBack}>
               Back to {type}s
             </button>
 
             <div style={{ display: "flex", alignItems: "center", gap: "15px" }}>
-              <h2 className={styles.title} style={{ margin: 0 }}>
-                {selectedGroup.name}
-              </h2>
+              <div>
+                <h2 className={styles.title}>{selectedGroup.name}</h2>
+                {discography && (
+                  <p className={styles.artistSummary}>
+                    {discography.songs.length} {discography.songs.length === 1 ? "song" : "songs"}
+                    {" · "}
+                    {discography.albums.length}{" "}
+                    {discography.albums.length === 1 ? "album" : "albums"}
+                  </p>
+                )}
+              </div>
               {type === "album" && onEditAlbumCover && (
                 <button
                   className={artworkButton}
@@ -278,17 +308,92 @@ export function GroupedView({
             </div>
           </div>
 
-          {/* SEARCH */}
-          <div className={styles.searchContainer}>
-            <IoSearch className={styles.searchIcon} />
-
-            <input
-              type="text"
-              placeholder={`Search in ${selectedGroup.name}...`}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className={styles.searchInput}
-            />
+          <div className={discography ? styles.artistControls : undefined}>
+            {discography && (
+              <>
+                <div className={styles.artistViewToggle} role="group" aria-label="Artist view">
+                  <button
+                    type="button"
+                    aria-pressed={artistDetail.view === "songs"}
+                    onClick={() => onArtistDetailChange({ ...artistDetail, view: "songs" })}
+                  >
+                    Songs
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={artistDetail.view === "albums"}
+                    onClick={() => onArtistDetailChange({ ...artistDetail, view: "albums" })}
+                  >
+                    Albums
+                  </button>
+                </div>
+                <div className={styles.sortControls}>
+                  <span className={styles.sortLabel}>Sort by</span>
+                  {artistDetail.view === "songs" ? (
+                    <>
+                      <select
+                        aria-label="Sort songs by"
+                        value={artistDetail.songSort}
+                        onChange={(e) =>
+                          onArtistDetailChange({
+                            ...artistDetail,
+                            songSort: e.target.value as ArtistDetailOptions["songSort"],
+                          })
+                        }
+                        className={styles.sortSelect}
+                      >
+                        <option value="title">Title</option>
+                        <option value="album">Album</option>
+                        <option value="year">Year</option>
+                      </select>
+                      <button
+                        type="button"
+                        aria-label="Reverse song sort order"
+                        aria-pressed={artistDetail.songsDescending}
+                        className={styles.sortButton}
+                        style={{
+                          color: artistDetail.songsDescending ? themeColor : colors.textDim,
+                        }}
+                        onClick={() =>
+                          onArtistDetailChange({
+                            ...artistDetail,
+                            songsDescending: !artistDetail.songsDescending,
+                          })
+                        }
+                      >
+                        <IoSwapVertical />
+                      </button>
+                    </>
+                  ) : (
+                    <select
+                      aria-label="Sort albums by"
+                      value={artistDetail.albumSort}
+                      onChange={(e) =>
+                        onArtistDetailChange({
+                          ...artistDetail,
+                          albumSort: e.target.value as ArtistDetailOptions["albumSort"],
+                        })
+                      }
+                      className={styles.sortSelect}
+                    >
+                      <option value="newest">Newest first</option>
+                      <option value="oldest">Oldest first</option>
+                      <option value="alphabet">A–Z</option>
+                    </select>
+                  )}
+                </div>
+              </>
+            )}
+            <div className={styles.searchContainer}>
+              <IoSearch className={styles.searchIcon} />
+              <input
+                type="text"
+                placeholder={`Search in ${selectedGroup.name}...`}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className={styles.searchInput}
+              />
+            </div>
           </div>
         </div>
 
@@ -473,12 +578,18 @@ export function GroupedView({
             </div>
           )}
 
+          {discography && songs.length === 0 && (
+            <div className={styles.emptyState}>
+              {searchQuery ? "No songs match your search." : "No songs for this artist."}
+            </div>
+          )}
           <SongGrid
             songs={songs}
+            sections={artistDisplay?.sections}
             currentTrack={currentTrack}
             config={config}
             themeColor={themeColor}
-            onSongClick={(song) => handleFileSelect(song, songs)}
+            onSongClick={handleFileSelect}
             onContextMenu={onContextMenu}
           />
         </div>

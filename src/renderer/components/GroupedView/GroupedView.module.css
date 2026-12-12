@@ -21,6 +21,73 @@
   gap: 15px;
 }
 
+.artistHeader {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.artistHeader .headerLeft {
+  flex-wrap: wrap;
+}
+
+.artistSummary {
+  margin: 4px 0 0;
+  color: var(--textDim);
+  font-size: 13px;
+}
+
+.artistControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.artistControls .searchContainer {
+  width: min(230px, 100%);
+}
+
+.artistViewToggle {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--borderSubtle);
+  border-radius: 20px;
+  background-color: var(--bgControl);
+}
+
+.artistViewToggle button {
+  border: 0;
+  border-radius: 18px;
+  padding: 5px 12px;
+  background: transparent;
+  color: var(--textDim);
+  cursor: pointer;
+}
+
+.artistViewToggle button[aria-pressed="true"] {
+  background-color: var(--bgElevated);
+  color: var(--textPrimary);
+}
+
+.albumSectionHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  border-bottom: 1px solid var(--borderFaint);
+  padding: 0 0 10px;
+}
+
+.albumSectionHeading h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.albumSectionHeading span {
+  font-size: 13px;
+  color: var(--textDim);
+}
+
 .title {
   margin: 0;
 }

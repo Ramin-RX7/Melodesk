@@ -52,6 +52,27 @@ describe("useVirtualGrid / VirtualGrid", () => {
     expect(firstRow.textContent).toBe("item 0item 1item 2item 3item 4");
   });
 
+  it("puts album headings on their own row and keeps card rows inside each album after resizing", () => {
+    renderInScroller(
+      <Sized width={1000}>
+        {grid(8, {
+          items: ["Album A", "item 0", "item 1", "item 2", "Album B", "item 3", "item 4"],
+          minItemWidth: 190,
+          fullWidth: { matches: (item) => item.startsWith("Album"), estimateHeight: 34 },
+        })}
+      </Sized>,
+    );
+    const heading = screen.getByText("Album B").parentElement!;
+    const first = screen.getByText("item 0").parentElement!;
+    expect(heading.style.gridTemplateColumns).toBe("repeat(1, minmax(0, 1fr))");
+    expect(first.textContent).toBe("item 0item 1item 2");
+    setSize(first.parentElement!, { width: 400 });
+    act(() => resizeAll());
+    expect(first.textContent).toBe("item 0item 1");
+    expect(screen.getByText("item 2").parentElement?.textContent).toBe("item 2");
+    expect(screen.getByText("item 3").parentElement?.textContent).toBe("item 3item 4");
+  });
+
   it("changes the number of columns when the list is resized", () => {
     let list!: HTMLDivElement;
     renderInScroller(

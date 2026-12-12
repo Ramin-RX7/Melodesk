@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { GroupedView } from "../../../src/renderer/components/GroupedView/GroupedView";
+import { DEFAULT_ARTIST_DETAIL } from "../../../src/renderer/components/GroupedView/types";
 import { ArtistInfo, FileItem, UserConfig } from "../../../src/renderer/types";
 import { normalizeGenre } from "../../../src/utils/metadata";
 import { fakeApi, installApi } from "../../helpers/api";
@@ -21,6 +22,8 @@ const makeProps = (config: Partial<UserConfig> = {}) => ({
   searchQuery: "",
   sortBy: "alphabet" as const,
   sortDescending: false,
+  artistDetail: DEFAULT_ARTIST_DETAIL,
+  onArtistDetailChange: vi.fn(),
   config: makeConfig(config),
   themeColor: "#000",
   onGroupSelect: vi.fn(),
@@ -60,6 +63,63 @@ describe("a group's page", () => {
     const { user, props } = renderArtist("Adele", { doubleClickToPlay: false });
     await user.click(screen.getByText("Skyfall"));
     expect(props.handleFileSelect).toHaveBeenCalledWith(library[1], expect.any(Array));
+  });
+});
+
+describe("an artist's albums", () => {
+  const first = song({ title: "Opening", artists: ["Adele"], album: "Record", trackNumber: 1 });
+  const second = song({
+    title: "Ending",
+    artists: ["Adele", "Bono"],
+    album: "Record",
+    trackNumber: 2,
+  });
+  const collaboration = song({
+    title: "Guest Song",
+    artists: ["Adele", "Bono"],
+    album: "Collection",
+  });
+  const otherArtist = song({ title: "Exclusive", artists: ["Bono"], album: "Collection" });
+  const single = song({ title: "Single Song", artists: ["Adele"], album: "Single" });
+
+  it("uses the library threshold and queues only visible songs from the selected section", async () => {
+    const user = userEvent.setup();
+    const props = {
+      ...makeProps({ minSongsForAlbum: 2 }),
+      allTracks: [first, second, collaboration, otherArtist, single],
+      artistDetail: { ...DEFAULT_ARTIST_DETAIL, view: "albums" as const },
+      selectedGroup: { type: "artist" as const, name: "Adele" },
+      handleShufflePlay: vi.fn(),
+      onContextMenu: vi.fn(),
+    };
+    const { rerender } = render(<GroupedView {...props} />);
+    expect(screen.getByText("4 songs · 2 albums")).toBeInTheDocument();
+    await user.dblClick(screen.getByText("Ending"));
+    expect(props.handleFileSelect).toHaveBeenLastCalledWith(second, [first, second]);
+    fireEvent.click(screen.getByText("Guest Song"), { ctrlKey: true });
+    fireEvent.click(screen.getByText("Ending"), { shiftKey: true });
+    fireEvent.contextMenu(screen.getByText("Ending"));
+    expect(
+      props.onContextMenu.mock.lastCall?.[2].rows.map((row: { track: FileItem }) => row.track),
+    ).toEqual([collaboration, first, second]);
+
+    rerender(<GroupedView {...props} searchQuery="ending" />);
+    expect(screen.getByText("4 songs · 2 albums")).toBeInTheDocument();
+    await user.dblClick(screen.getByText("Ending"));
+    expect(props.handleFileSelect).toHaveBeenLastCalledWith(second, [second]);
+    await user.click(screen.getByRole("button", { name: "Shuffle Play" }));
+    expect(props.handleShufflePlay).toHaveBeenLastCalledWith([second]);
+
+    rerender(<GroupedView {...props} config={makeConfig({ minSongsForAlbum: 3 })} />);
+    expect(screen.getByText("4 songs · 0 albums")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Record" })).toBeNull();
+    await user.dblClick(screen.getByText("Single Song"));
+    expect(props.handleFileSelect).toHaveBeenLastCalledWith(single, [
+      second,
+      collaboration,
+      first,
+      single,
+    ]);
   });
 });
 

@@ -1,6 +1,144 @@
 import { FileItem } from "../../types";
 import { artistsOf, UNKNOWN_ARTIST } from "../../../utils/metadata";
-import { GroupSortBy, GroupType } from "./types";
+import { ArtistDetailOptions, GroupSortBy, GroupType } from "./types";
+
+const songTitle = (song: FileItem) => song.metadata?.title || song.name;
+const albumTitle = (song: FileItem) => {
+  const album = song.metadata?.album;
+  return album?.trim() ? album : undefined;
+};
+const compareText = (a: string, b: string) =>
+  a.localeCompare(b, undefined, { sensitivity: "base" });
+const compareTitle = (a: FileItem, b: FileItem) => compareText(songTitle(a), songTitle(b));
+const compareTracks = (a: FileItem, b: FileItem) =>
+  compareTitle(a, b) || a.path.localeCompare(b.path);
+const positiveNumber = (value: number | undefined) =>
+  value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
+
+const matchesSong = (track: FileItem, query: string) =>
+  !query ||
+  [songTitle(track), track.metadata?.artists?.join(", "), track.metadata?.album].some((value) =>
+    value?.toLowerCase().includes(query),
+  );
+
+function getAlbumCounts(allTracks: FileItem[]) {
+  const counts = new Map<string, number>();
+  for (const track of allTracks) {
+    const album = albumTitle(track);
+    if (album) counts.set(album, (counts.get(album) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export type ArtistAlbumSection = {
+  album: string | null;
+  year?: number;
+  songs: FileItem[];
+};
+type ArtistAlbum = ArtistAlbumSection & { album: string };
+
+export function getArtistDiscography(
+  allTracks: FileItem[],
+  artist: string,
+  minSongsForAlbum: number,
+) {
+  const counts = getAlbumCounts(allTracks);
+  const songs = allTracks.filter((track) => artistsOf(track).includes(artist));
+  const albums = new Map<string, ArtistAlbum>();
+  const otherSongs: FileItem[] = [];
+
+  for (const track of songs) {
+    const album = albumTitle(track);
+    if (!album || (counts.get(album) ?? 0) < minSongsForAlbum) {
+      otherSongs.push(track);
+      continue;
+    }
+
+    const section: ArtistAlbum = albums.get(album) ?? { album, songs: [] };
+    const year = positiveNumber(track.metadata?.year);
+    if (year !== undefined && (section.year === undefined || year < section.year)) {
+      section.year = year;
+    }
+    section.songs.push(track);
+    albums.set(album, section);
+  }
+  return { songs, albums: [...albums.values()], otherSongs };
+}
+
+function compareOptional<T>(
+  a: T | undefined,
+  b: T | undefined,
+  compare: (a: T, b: T) => number,
+  descending = false,
+) {
+  if (a === undefined || b === undefined) return Number(a === undefined) - Number(b === undefined);
+  return compare(a, b) * (descending ? -1 : 1);
+}
+
+const compareNumber = (a: number, b: number) => a - b;
+const compareTrackNumber = (a: FileItem, b: FileItem) =>
+  compareOptional(
+    positiveNumber(a.metadata?.trackNumber),
+    positiveNumber(b.metadata?.trackNumber),
+    compareNumber,
+  );
+
+export function getArtistDisplay(
+  discography: ReturnType<typeof getArtistDiscography>,
+  search: string,
+  options: ArtistDetailOptions,
+) {
+  const query = search.toLowerCase();
+  const filter = (songs: FileItem[]) => songs.filter((song) => matchesSong(song, query));
+
+  if (options.view === "songs") {
+    const songs = filter(discography.songs).sort((a, b) => {
+      switch (options.songSort) {
+        case "album":
+          return (
+            compareOptional(albumTitle(a), albumTitle(b), compareText, options.songsDescending) ||
+            compareTrackNumber(a, b) ||
+            compareTracks(a, b)
+          );
+        case "year":
+          return (
+            compareOptional(
+              positiveNumber(a.metadata?.year),
+              positiveNumber(b.metadata?.year),
+              compareNumber,
+              options.songsDescending,
+            ) || compareTracks(a, b)
+          );
+        default:
+          return (
+            compareOptional(
+              a.metadata?.title?.trim() || undefined,
+              b.metadata?.title?.trim() || undefined,
+              compareText,
+              options.songsDescending,
+            ) || compareTracks(a, b)
+          );
+      }
+    });
+    return { songs, sections: undefined };
+  }
+
+  const sections: ArtistAlbumSection[] = discography.albums
+    .map((section) => ({
+      ...section,
+      songs: filter(section.songs).sort((a, b) => compareTrackNumber(a, b) || compareTracks(a, b)),
+    }))
+    .filter((section) => section.songs.length)
+    .sort((a, b) => {
+      const byTitle = compareText(a.album, b.album) || a.album.localeCompare(b.album);
+      return options.albumSort === "alphabet"
+        ? byTitle
+        : compareOptional(a.year, b.year, compareNumber, options.albumSort === "newest") || byTitle;
+    });
+  const other = filter(discography.otherSongs).sort(compareTracks);
+  if (other.length) sections.push({ album: null, songs: other });
+  return { songs: sections.flatMap((section) => section.songs), sections };
+}
 
 export function getFilteredSongs(
   allTracks: FileItem[],
@@ -9,6 +147,7 @@ export function getFilteredSongs(
   searchQuery: string,
   sortDescending: boolean,
 ) {
+  const query = searchQuery.toLowerCase();
   const filteredSongs = allTracks.filter((track) => {
     const meta = track.metadata;
     // Songs without tags still belong to the "Unknown Artist" group.
@@ -25,17 +164,7 @@ export function getFilteredSongs(
 
     if (!isMatch) return false;
 
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-
-      const title = (meta?.title || track.name).toLowerCase();
-      const artist = (meta?.artists?.join(", ") || "").toLowerCase();
-      const album = (meta?.album || "").toLowerCase();
-
-      return title.includes(query) || artist.includes(query) || album.includes(query);
-    }
-
-    return true;
+    return matchesSong(track, query);
   });
 
   filteredSongs.sort((a, b) => {
@@ -71,32 +200,18 @@ export function getGroupEntries(
   /** Albums with fewer songs are left out (config.minSongsForAlbum). */
   minSongsForAlbum?: number,
 ) {
-  const groups: Record<string, number> = {};
+  const groups = type === "album" ? getAlbumCounts(allTracks) : new Map<string, number>();
+  const count = (name: string) => groups.set(name, (groups.get(name) ?? 0) + 1);
 
-  allTracks.forEach((track) => {
-    const meta = track.metadata;
+  if (type === "artist") {
+    allTracks.forEach((track) => artistsOf(track).forEach(count));
+  } else if (type === "genre") {
+    allTracks.forEach((track) =>
+      track.metadata?.genre?.forEach((genre) => count(normalizeGenre(genre.trim()))),
+    );
+  }
 
-    if (type === "artist") {
-      artistsOf(track).forEach((artist) => {
-        groups[artist] = (groups[artist] || 0) + 1;
-      });
-      return;
-    }
-
-    if (!meta) return;
-
-    if (type === "album" && meta.album) {
-      groups[meta.album] = (groups[meta.album] || 0) + 1;
-    } else if (type === "genre" && meta.genre) {
-      meta.genre.forEach((g) => {
-        const normalized = normalizeGenre(g.trim());
-
-        groups[normalized] = (groups[normalized] || 0) + 1;
-      });
-    }
-  });
-
-  let entries = Object.entries(groups);
+  let entries = [...groups];
 
   if (type === "album" && minSongsForAlbum !== undefined) {
     entries = entries.filter(([, count]) => count >= minSongsForAlbum);

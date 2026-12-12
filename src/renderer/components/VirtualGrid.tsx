@@ -1,6 +1,6 @@
 import React from "react";
 
-import { useVirtualGrid } from "../../hooks/useVirtualGrid";
+import { useVirtualGrid, type FullWidthGridItems } from "../../hooks/useVirtualGrid";
 
 type Props<T> = {
   items: T[];
@@ -8,6 +8,7 @@ type Props<T> = {
   minItemWidth?: number;
   gap: number;
   estimateRowHeight: number | ((columnWidth: number) => number);
+  fullWidth?: FullWidthGridItems<T>;
   getKey: (item: T, index: number) => React.Key;
   renderItem: (item: T, index: number) => React.ReactNode;
 };
@@ -19,10 +20,11 @@ export function VirtualGrid<T>({
   minItemWidth,
   gap,
   estimateRowHeight,
+  fullWidth,
   getKey,
   renderItem,
 }: Props<T>) {
-  const grid = useVirtualGrid(items, { minItemWidth, gap, estimateRowHeight });
+  const grid = useVirtualGrid(items, { minItemWidth, gap, estimateRowHeight, fullWidth });
 
   return (
     <div ref={grid.containerRef} style={{ position: "relative", height: grid.totalHeight }}>
@@ -38,7 +40,7 @@ export function VirtualGrid<T>({
             right: 0,
             transform: `translateY(${row.start}px)`,
             display: "grid",
-            gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))`,
+            gridTemplateColumns: `repeat(${row.fullWidth ? 1 : grid.columns}, minmax(0, 1fr))`,
             gap,
             paddingBottom: gap,
           }}

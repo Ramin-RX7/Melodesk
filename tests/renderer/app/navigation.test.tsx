@@ -16,6 +16,42 @@ const tab = (name: string) => within(screen.getByRole("navigation")).getByText(n
 const goBackButton = () => screen.getByRole("button", { name: "Go back" });
 
 describe("navigation and Back", () => {
+  it("keeps the artist's independent sorts and restores its album view on Back", async () => {
+    const { user, api } = await renderApp({
+      library: [
+        { ...alpha, metadata: { ...alpha.metadata, album: "Original", year: 2005 } },
+        { ...beta, metadata: { ...beta.metadata, album: "Original", year: 2005 } },
+        gamma,
+      ],
+      config: { minSongsForAlbum: 2 },
+    });
+    await user.click(tab("Artists"));
+    await user.click(await screen.findByText("Ann"));
+    const songSort = () => screen.getByRole("combobox", { name: "Sort songs by" });
+    const albumSort = () => screen.getByRole("combobox", { name: "Sort albums by" });
+    expect(songSort()).toHaveValue("title");
+    await user.selectOptions(songSort(), "year");
+    await user.click(screen.getByRole("button", { name: "Reverse song sort order" }));
+    await user.click(screen.getByRole("button", { name: "Albums" }));
+    expect(albumSort()).toHaveValue("newest");
+    await user.selectOptions(albumSort(), "oldest");
+
+    (document.querySelector(`.${css.scrollArea}`) as HTMLElement).scrollTop = 90;
+    api.showSongContextMenu.mockResolvedValueOnce({ type: "open-details" });
+    fireEvent.contextMenu(screen.getByText("Beta"));
+    await heading("Beta");
+    await user.click(screen.getByRole("button", { name: /^back$/i }));
+    await heading("Ann");
+    expect(albumSort()).toHaveValue("oldest");
+    await waitFor(() => expect(document.querySelector(`.${css.scrollArea}`)?.scrollTop).toBe(90));
+    await user.click(screen.getByRole("button", { name: "Songs" }));
+    expect(songSort()).toHaveValue("year");
+    expect(screen.getByRole("button", { name: "Reverse song sort order" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
   it("Back returns through tabs, an artist and a song's details: button, Escape and mouse", async () => {
     const { user, api } = await renderApp({ library });
     await user.click(tab("Artists"));

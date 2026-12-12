@@ -21,6 +21,7 @@ import { useKeyboardControls } from "../hooks/useKeyboardControls";
 import { LibraryView } from "./components/LibraryView";
 import { Navbar } from "./components/Navbar/Navbar";
 import { GroupedView } from "./components/GroupedView/GroupedView";
+import { DEFAULT_ARTIST_DETAIL, type ArtistDetailOptions } from "./components/GroupedView/types";
 import { useQueue } from "../hooks/useQueue";
 import { usePlaybackController } from "../hooks/usePlaybackController";
 import { usePlayTracker } from "../hooks/usePlayTracker";
@@ -54,6 +55,7 @@ type NavSnapshot = {
   searchQuery: string;
   sortBy: GroupSortBy;
   sortDescending: boolean;
+  artistDetail?: ArtistDetailOptions;
   selectedLibraryPath: string | null;
   openPlaylistId: string | null;
   playlistsSearch: string;
@@ -117,6 +119,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<GroupSortBy>("alphabet");
   const [sortDescending, setSortDescending] = useState(false);
+  const [artistDetail, setArtistDetail] = useState(DEFAULT_ARTIST_DETAIL);
 
   // Navigation history
   const [navHistory, setNavHistory] = useState<NavSnapshot[]>([]);
@@ -468,6 +471,7 @@ export default function App() {
       searchQuery,
       sortBy,
       sortDescending,
+      artistDetail: view === "artists" && selectedGroup ? artistDetail : undefined,
       selectedLibraryPath,
       openPlaylistId,
       playlistsSearch: playlistsGlobalSearch,
@@ -504,6 +508,7 @@ export default function App() {
       setSearchQuery(snap.searchQuery);
       setSortBy(snap.sortBy);
       setSortDescending(snap.sortDescending);
+      if (snap.artistDetail) setArtistDetail(snap.artistDetail);
       setSelectedLibraryPath(snap.selectedLibraryPath);
       setOpenPlaylistId(snap.openPlaylistId);
       setPlaylistsGlobalSearch(snap.playlistsSearch);
@@ -889,6 +894,13 @@ export default function App() {
                     searchQuery={searchQuery}
                     sortBy={sortBy}
                     sortDescending={sortDescending}
+                    artistDetail={artistDetail}
+                    onArtistDetailChange={(options) => {
+                      if (options.view !== artistDetail.view && scrollContainerRef.current) {
+                        scrollContainerRef.current.scrollTop = 0;
+                      }
+                      setArtistDetail(options);
+                    }}
                     currentTrack={currentTrack}
                     config={config}
                     themeColor={themeColor}
