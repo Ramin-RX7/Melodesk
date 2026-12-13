@@ -2,12 +2,20 @@ import type { RefObject } from "react";
 import { audioUrl, decodeGapless, MAX_PCM_BYTES } from "../utils/gaplessAudio";
 import { connectPlaybackStream, getPlaybackGraph } from "./useEqualizer";
 
-type NextTrack = { path: string; key: string; fadeSeconds: number; advance: () => void };
+type NextTrack = {
+  path: string;
+  key: string;
+  fadeSeconds: number;
+  replayGain?: number;
+  advance: () => void;
+};
 type BufferedTrack = {
   path: string;
   audio: AudioBuffer;
   offset: number;
   start: number;
+  replayGain: number;
+  normalization?: GainNode;
   node?: AudioBufferSourceNode;
 };
 
@@ -37,12 +45,15 @@ export class PlaybackTransport {
   private secondary?: HTMLAudioElement;
   private observed = new Set<HTMLAudioElement>();
   private volume = 1;
+  private normalizeVolume = false;
+  private streamGains = new WeakMap<HTMLAudioElement, number>();
   private next?: NextTrack;
   private preload?: { element: HTMLAudioElement; starting: boolean };
   private retiring?: { element: HTMLAudioElement; timer: ReturnType<typeof setTimeout> };
   private buffered?: BufferedTrack;
   private scheduled?: BufferedTrack;
   private nextDecode?: AbortController;
+  private decodingNext = false;
   private currentDecode?: AbortController;
   private triedBuffered = false;
   private monitor?: ReturnType<typeof setInterval>;
@@ -63,6 +74,7 @@ export class PlaybackTransport {
       events.forEach((event) => element.removeEventListener(event, this.forward)),
     );
     this.observed.clear();
+    this.streamGains = new WeakMap();
     this.secondary = undefined;
     this.primary = undefined;
     this.bufferGain = undefined;
@@ -81,6 +93,18 @@ export class PlaybackTransport {
 
   get paused() {
     return this.buffered ? !this.buffered.node : (this.audioRef.current?.paused ?? true);
+  }
+
+  canAnalyzeVolume(pcmSize: number) {
+    // Leave the playback decoder the slot while it is preparing a gapless boundary.
+    return (
+      !this.currentDecode &&
+      !this.decodingNext &&
+      pcmSize +
+        (this.buffered ? pcmBytes(this.buffered.audio) : 0) +
+        (this.scheduled ? pcmBytes(this.scheduled.audio) : 0) <=
+        MAX_PCM_BYTES
+    );
   }
 
   get path() {
@@ -115,10 +139,13 @@ export class PlaybackTransport {
     this.emit(event.type);
   };
 
-  load(path: string) {
+  load(path: string, replayGain = 1) {
     this.resetTransition();
     const audio = this.audioRef.current;
-    if (audio) audio.src = audioUrl(path);
+    if (audio) {
+      this.setStreamGain(audio, replayGain);
+      audio.src = audioUrl(path);
+    }
   }
 
   relocateBuffer(path: string) {
@@ -134,6 +161,7 @@ export class PlaybackTransport {
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
+      this.setStreamGain(audio, 1);
     }
   }
 
@@ -186,6 +214,7 @@ export class PlaybackTransport {
         this.buffered = {
           path,
           audio: decoded,
+          replayGain: this.streamGains.get(audio) ?? 1,
           offset: Math.min(audio.currentTime, decoded.duration),
           start: 0,
         };
@@ -277,6 +306,57 @@ export class PlaybackTransport {
     if (this.bufferGain) this.bufferGain.gain.value = volume;
   }
 
+  private applyNormalization(node: GainNode, replayGain: number, smooth: boolean) {
+    const ctx = this.graph!.ctx;
+    const now = ctx.currentTime;
+    const gain = this.normalizeVolume ? replayGain : 1;
+    if (smooth && ctx.state === "running") {
+      node.gain.setTargetAtTime(gain, now, 0.01);
+    } else {
+      setGain(node.gain, gain, now);
+    }
+  }
+
+  private setStreamGain(element: HTMLAudioElement, replayGain: number, smooth = false) {
+    if ((this.streamGains.get(element) ?? 1) === replayGain) return;
+    this.streamGains.set(element, replayGain);
+    if (!this.normalizeVolume || !this.graph) return;
+    const { normalization } = connectPlaybackStream(this.graph, element);
+    this.applyNormalization(normalization, replayGain, smooth);
+  }
+
+  private setBufferGain(track: BufferedTrack, replayGain: number, smooth = true) {
+    if (track.replayGain === replayGain) return;
+    track.replayGain = replayGain;
+    if (track.normalization) this.applyNormalization(track.normalization, replayGain, smooth);
+  }
+
+  setNormalizeVolume(enabled: boolean) {
+    if (this.normalizeVolume === enabled) return;
+    this.normalizeVolume = enabled;
+    for (const element of this.observed) {
+      const replayGain = this.streamGains.get(element);
+      if (replayGain === undefined || replayGain === 1 || !this.graph) continue;
+      const { normalization } = connectPlaybackStream(this.graph, element);
+      this.applyNormalization(normalization, replayGain, true);
+    }
+    for (const track of [this.buffered, this.scheduled]) {
+      if (track?.normalization)
+        this.applyNormalization(track.normalization, track.replayGain, true);
+    }
+  }
+
+  get trackGain() {
+    const audio = this.audioRef.current;
+    return this.buffered?.replayGain ?? (audio ? this.streamGains.get(audio) : undefined) ?? 1;
+  }
+
+  updateTrackGain(path: string, replayGain: number, smooth = true) {
+    if (this.path !== path.replace(/\\/g, "/")) return;
+    if (this.buffered) this.setBufferGain(this.buffered, replayGain, smooth);
+    else if (this.audioRef.current) this.setStreamGain(this.audioRef.current, replayGain, smooth);
+  }
+
   setNext(next?: NextTrack) {
     if (
       this.next?.key !== next?.key ||
@@ -286,6 +366,12 @@ export class PlaybackTransport {
       this.cancelPreparation();
     }
     this.next = next;
+    if (next && this.preload && !this.preload.starting) {
+      this.setStreamGain(this.preload.element, next.replayGain ?? 1);
+    }
+    if (next && this.scheduled && this.scheduled.start > (this.graph?.ctx.currentTime ?? 0)) {
+      this.setBufferGain(this.scheduled, next.replayGain ?? 1, false);
+    }
     this.prepare();
     this.updateMonitor();
   }
@@ -305,8 +391,13 @@ export class PlaybackTransport {
       const element = this.audioRef.current === this.primary ? this.secondary : this.primary;
       element.preload = "auto";
       element.volume = this.volume;
+      this.setStreamGain(element, next.replayGain ?? 1);
       element.src = audioUrl(next.path);
-      setGain(connectPlaybackStream(this.graph!, element).gain, 0, this.graph!.ctx.currentTime);
+      setGain(
+        connectPlaybackStream(this.graph!, element).fade.gain,
+        0,
+        this.graph!.ctx.currentTime,
+      );
       this.preload = { element, starting: false };
     }
   }
@@ -314,6 +405,7 @@ export class PlaybackTransport {
   private cancelPreparation() {
     this.nextDecode?.abort();
     this.nextDecode = undefined;
+    this.decodingNext = false;
     this.stop(this.scheduled);
     this.scheduled = undefined;
     if (this.preload) {
@@ -326,8 +418,9 @@ export class PlaybackTransport {
     element.pause();
     element.removeAttribute("src");
     element.load();
+    this.setStreamGain(element, 1);
     if (this.graph)
-      setGain(connectPlaybackStream(this.graph, element).gain, 1, this.graph.ctx.currentTime);
+      setGain(connectPlaybackStream(this.graph, element).fade.gain, 1, this.graph.ctx.currentTime);
   }
 
   private finishTail() {
@@ -373,7 +466,14 @@ export class PlaybackTransport {
       if (this.preload === preload) this.cancelPreparation();
       return;
     }
-    if (this.preload !== preload || this.audioRef.current !== outgoing || outgoing.paused) return;
+    const preparedNext = this.next;
+    if (
+      !preparedNext ||
+      this.preload !== preload ||
+      this.audioRef.current !== outgoing ||
+      outgoing.paused
+    )
+      return;
     const fade = Math.min(length, outgoing.duration - outgoing.currentTime);
     if (!(fade > 0)) {
       this.cancelPreparation();
@@ -381,8 +481,8 @@ export class PlaybackTransport {
     }
     const graph = this.graph!;
     const now = graph.ctx.currentTime;
-    const from = connectPlaybackStream(graph, outgoing).gain;
-    const to = connectPlaybackStream(graph, incoming).gain;
+    const from = connectPlaybackStream(graph, outgoing).fade.gain;
+    const to = connectPlaybackStream(graph, incoming).fade.gain;
     setGain(from, 1, now);
     setGain(to, 0, now);
     from.linearRampToValueAtTime(0, now + fade);
@@ -401,7 +501,7 @@ export class PlaybackTransport {
         Math.ceil(fade * 1000),
       ),
     };
-    this.advance(next);
+    this.advance(preparedNext);
   }
 
   private bufferGain?: GainNode;
@@ -415,12 +515,18 @@ export class PlaybackTransport {
     }
     const node = ctx.createBufferSource();
     node.buffer = track.audio;
-    node.connect(this.bufferGain);
+    const normalization = ctx.createGain();
+    track.normalization = normalization;
+    this.applyNormalization(normalization, track.replayGain, false);
+    node.connect(normalization);
+    normalization.connect(this.bufferGain);
     node.onended = () => {
       node.disconnect();
+      normalization.disconnect();
       if (this.buffered !== track || track.node !== node) return;
       this.emit("timeupdate");
       track.node = undefined;
+      track.normalization = undefined;
       track.offset = track.audio.duration;
       const scheduled = this.scheduled;
       const next = this.next;
@@ -455,6 +561,7 @@ export class PlaybackTransport {
   private prepareBuffer(next: NextTrack, current: BufferedTrack) {
     const request = new AbortController();
     this.nextDecode = request;
+    this.decodingNext = true;
     const { ctx } = this.graph!;
     const end = current.start + current.audio.duration - current.offset;
     const decoded =
@@ -467,6 +574,7 @@ export class PlaybackTransport {
             request.signal,
           ).catch(() => undefined);
     void decoded.then((buffer) => {
+      if (this.nextDecode === request) this.decodingNext = false;
       if (
         request.signal.aborted ||
         this.buffered !== current ||
@@ -475,7 +583,13 @@ export class PlaybackTransport {
         ctx.currentTime + 0.02 >= end
       )
         return;
-      this.scheduled = { path: next.path, audio: buffer, offset: 0, start: end };
+      this.scheduled = {
+        path: next.path,
+        audio: buffer,
+        replayGain: this.next?.replayGain ?? 1,
+        offset: 0,
+        start: end,
+      };
       this.makeNode(this.scheduled, end);
     });
   }
@@ -487,6 +601,8 @@ export class PlaybackTransport {
     node.onended = null;
     node.stop();
     node.disconnect();
+    track.normalization?.disconnect();
+    track.normalization = undefined;
   }
 
   private advance(next: NextTrack) {

@@ -21,6 +21,7 @@ export function registerMetadataHandlers() {
 
     try {
       const metadata = await readSongMetadata(filePath);
+      const { mtimeMs } = await fs.stat(filePath);
 
       return {
         name: path.basename(filePath),
@@ -28,6 +29,7 @@ export function registerMetadataHandlers() {
         isDirectory: false,
         isMedia: true,
         hash: songId(filePath),
+        mtime: mtimeMs,
         metadata,
       };
     } catch (err) {

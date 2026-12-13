@@ -27,7 +27,8 @@ describe("useEqualizer", () => {
     expect(ctx.filters.map((f) => f.frequency.value)).toEqual(EQ_FREQUENCIES);
     expect(ctx.filters.every((f) => f.type === "peaking")).toBe(true);
 
-    expect(ctx.sources[0].node.connections).toEqual([ctx.gains[1]]);
+    expect(ctx.sources[0].node.connections).toEqual([ctx.gains[2]]);
+    expect(ctx.gains[2].connections).toEqual([ctx.gains[1]]);
     expect(ctx.gains[1].connections).toEqual([ctx.filters[0]]);
     ctx.filters.slice(0, -1).forEach((f, i) => expect(f.connections).toEqual([ctx.filters[i + 1]]));
     expect(ctx.filters.at(-1)!.connections).toEqual([ctx.gains[0]]);

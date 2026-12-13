@@ -9,6 +9,10 @@ import { AppNotification, FileItem, UserConfig } from "../../../src/renderer/typ
 import { fakeApi } from "../../helpers/api";
 import { fire, setMedia, stubMediaSession } from "../../helpers/audio";
 import { makeConfig, mediaUrl, song } from "../../helpers/songs";
+import { analyzeVolume } from "../../../src/renderer/analyzeVolume";
+import type { TrackReplayGain } from "../../../src/utils/replayGain";
+
+vi.mock("../../../src/renderer/analyzeVolume", () => ({ analyzeVolume: vi.fn() }));
 
 // The controller with the real queue and audio hooks, as App.tsx wires them.
 function usePlayer(config: UserConfig, notify: (n: AppNotification) => void) {
@@ -29,7 +33,9 @@ function usePlayer(config: UserConfig, notify: (n: AppNotification) => void) {
 const setup = (config: Partial<UserConfig> = {}) => {
   const notify = vi.fn<(n: AppNotification) => void>();
   const audio = document.createElement("audio");
-  const hook = renderHook(() => usePlayer(makeConfig(config), notify));
+  const hook = renderHook(({ settings }) => usePlayer(settings, notify), {
+    initialProps: { settings: makeConfig(config) },
+  });
   hook.result.current.audioState.audioRef.current = audio;
   const player = () => hook.result.current;
   const run = (fn: (p: ReturnType<typeof player>) => unknown) => act(() => void fn(player()));
@@ -41,6 +47,120 @@ const [a, b, c, d] = [song(), song(), song(), song()];
 
 beforeEach(() => {
   vi.spyOn(Math, "random").mockReturnValue(0);
+  vi.mocked(analyzeVolume).mockReset();
+});
+
+describe("normalizing untagged tracks", () => {
+  const ready = {
+    status: "ready",
+    revision: "audio-revision",
+    size: 100,
+    duration: 10,
+    channels: 2,
+  } as const;
+  const gain = { gainDb: -6, peak: 0.9 };
+  const untagged = { ...a, mtime: 123, metadata: { ...a.metadata, fileSize: 100 } };
+  const cached = { mtime: 123, size: 100, gain };
+  const tagged = { ...b, metadata: { ...b.metadata, replayGain: gain } };
+
+  it("measures a manual selection before starting it and reuses the result", async () => {
+    const { audio, player, run } = setup({ normalizeVolume: true });
+    const load = vi.spyOn(player().audioState.transport, "load");
+    let finish!: (value: TrackReplayGain) => void;
+    vi.mocked(analyzeVolume).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    fakeApi().prepareVolumeAnalysis.mockResolvedValue(ready);
+    fakeApi().storeVolumeAnalysis.mockResolvedValue(cached);
+
+    run((p) => p.playTrack(untagged, [untagged]));
+    expect(player().analyzingVolume).toBe(true);
+    expect(audio.play).not.toHaveBeenCalled();
+    await waitFor(() => expect(analyzeVolume).toHaveBeenCalledOnce());
+    await act(async () => finish(gain));
+    expect(load).toHaveBeenLastCalledWith(untagged.path, 10 ** (-6 / 20));
+    expect(audio.play).toHaveBeenCalledOnce();
+    expect(player().analyzingVolume).toBe(false);
+    run((p) => p.playTrack(untagged));
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    expect(analyzeVolume).toHaveBeenCalledOnce();
+  });
+
+  it("cancels the older selection and does not start it after a tagged track is chosen", async () => {
+    const { audio, run } = setup({ normalizeVolume: true });
+    let finish!: (value: TrackReplayGain) => void;
+    vi.mocked(analyzeVolume).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    fakeApi().prepareVolumeAnalysis.mockResolvedValue(ready);
+    run((p) => p.playTrack(untagged, [untagged]));
+    await waitFor(() => expect(analyzeVolume).toHaveBeenCalledOnce());
+    run((p) => p.playTrack(tagged, [tagged]));
+    await act(async () => finish(gain));
+    expect(audio.getAttribute("src")).toBe(mediaUrl(tagged.path));
+    expect(audio.play).toHaveBeenCalledOnce();
+    expect(fakeApi().storeVolumeAnalysis).not.toHaveBeenCalled();
+  });
+
+  it("uses the usual gain when normalization is turned off during preparation", async () => {
+    const { audio, player, run, rerender } = setup({ normalizeVolume: true });
+    const load = vi.spyOn(player().audioState.transport, "load");
+    fakeApi().prepareVolumeAnalysis.mockReturnValue(new Promise(() => {}));
+    run((p) => p.playTrack(untagged, [untagged]));
+    expect(audio.play).not.toHaveBeenCalled();
+    rerender({ settings: makeConfig({ normalizeVolume: false }) });
+    expect(load).toHaveBeenLastCalledWith(untagged.path, 1);
+    expect(audio.play).toHaveBeenCalledOnce();
+  });
+
+  it("starts a natural next track on time when background analysis is still pending", async () => {
+    const { audio, run, player } = setup({ normalizeVolume: true });
+    fakeApi().prepareVolumeAnalysis.mockResolvedValue(ready);
+    vi.mocked(analyzeVolume).mockImplementation(() => new Promise(() => {}));
+    run((p) => p.playTrack(tagged, [tagged, untagged]));
+    await waitFor(() => expect(analyzeVolume).toHaveBeenCalledOnce());
+    run((p) => p.handleEnded());
+    expect(audio.getAttribute("src")).toBe(mediaUrl(untagged.path));
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    expect(player().analyzingVolume).toBe(false);
+  });
+
+  it("uses a finished lookahead measurement at the start of the next song", async () => {
+    const { audio, run, player } = setup({ normalizeVolume: true });
+    const load = vi.spyOn(player().audioState.transport, "load");
+    fakeApi().prepareVolumeAnalysis.mockResolvedValue(ready);
+    fakeApi().storeVolumeAnalysis.mockResolvedValue(cached);
+    vi.mocked(analyzeVolume).mockResolvedValue(gain);
+    run((p) => p.playTrack(tagged, [tagged, untagged]));
+    await waitFor(() => expect(fakeApi().storeVolumeAnalysis).toHaveBeenCalledOnce());
+    run((p) => p.handleEnded());
+    expect(audio.getAttribute("src")).toBe(mediaUrl(untagged.path));
+    expect(load).toHaveBeenLastCalledWith(untagged.path, 10 ** (-6 / 20));
+    expect(player().analyzingVolume).toBe(false);
+  });
+
+  it("uses the usual level if a manual selection exceeds the analysis deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const { audio, run, notify } = setup({ normalizeVolume: true });
+      fakeApi().prepareVolumeAnalysis.mockReturnValue(new Promise(() => {}));
+      run((p) => p.playTrack(untagged, [untagged]));
+      expect(audio.play).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(audio.play).toHaveBeenCalledOnce();
+      expect(notify).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("usual level") }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("playTrack", () => {

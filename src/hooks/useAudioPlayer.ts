@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, useEffect } from "react";
+import { useCallback, useRef, useState, useEffect, useLayoutEffect } from "react";
 
 import { UserConfig } from "../renderer/types";
 import { PlaybackTransport } from "./playbackTransport";
@@ -105,6 +105,11 @@ export function useAudioPlayer(config: UserConfig | null, setConfig: (config: Us
   };
 
   const savedVolume = config?.volume;
+  const normalizeVolume = config?.normalizeVolume === true;
+  useLayoutEffect(
+    () => transport.setNormalizeVolume(normalizeVolume),
+    [normalizeVolume, transport],
+  );
   useEffect(() => {
     if (savedVolume !== undefined) transport.setVolume(savedVolume);
   }, [savedVolume, transport]);

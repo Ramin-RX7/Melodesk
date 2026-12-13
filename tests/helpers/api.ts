@@ -107,6 +107,8 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
       metadata: {},
     }),
     getPathForFile: (file) => `C:\\Dropped\\${file.name}`,
+    prepareVolumeAnalysis: async () => ({ status: "unavailable" }),
+    storeVolumeAnalysis: async () => null,
     getPlaylists: async () => playlists,
     getPlaylist: async (id) => playlists.find((p) => p.id === id) ?? null,
     createPlaylist: async (name) => createPlaylist(name),

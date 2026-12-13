@@ -1,4 +1,6 @@
 import { Keybindings } from "../utils/keybindings";
+import type { TrackReplayGain } from "../utils/replayGain";
+import type { VolumeAnalysisRequest, VolumeAnalysisResult } from "../types/volumeAnalysis";
 
 export interface Appearance {
   /** Id of the selected built-in theme (the base palette). */
@@ -13,6 +15,7 @@ export interface UserConfig {
   minSongsForAlbum: number;
   themeColor: string;
   volume: number;
+  normalizeVolume: boolean;
   gaplessPlayback: boolean;
   crossfadeSeconds: number;
   pauseFadeMs: number;
@@ -96,6 +99,7 @@ export interface FileItem {
     album?: string;
     genre?: string[];
     duration?: number;
+    channels?: number;
     picture?: string;
     year?: number;
     trackNumber?: number;
@@ -104,6 +108,8 @@ export interface FileItem {
     bitrate?: number;
     bpm?: number;
     lyrics?: string;
+    /** Null records that the file's tags were read and contain no track ReplayGain. */
+    replayGain?: TrackReplayGain | null;
   };
 }
 
@@ -289,6 +295,12 @@ declare global {
       onLibraryScanStatus: (callback: (status: LibraryScanStatus) => void) => () => void;
       getMetadata: (filePath: string) => Promise<FileItem>;
       getPathForFile: (file: File) => string;
+      prepareVolumeAnalysis: (file: string) => Promise<VolumeAnalysisRequest>;
+      storeVolumeAnalysis: (
+        file: string,
+        revision: string,
+        gain: TrackReplayGain | null,
+      ) => Promise<VolumeAnalysisResult | null>;
       getPlaylists: () => Promise<Playlist[]>;
       getPlaylist: (id: string) => Promise<Playlist | null>;
       createPlaylist: (name: string) => Promise<Playlist | null>;

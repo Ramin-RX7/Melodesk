@@ -11,6 +11,12 @@ import { setupSessionHandlers } from "./sessionHandlers";
 import { registerTrackerHandlers } from "./trackerHandlers";
 
 export function registerIpcHandlers() {
+  ipcMain.handle("prepare-volume-analysis", (_event, file: unknown) => prepareVolumeAnalysis(file));
+  ipcMain.handle(
+    "store-volume-analysis",
+    (_event, file: unknown, revision: unknown, gain: unknown) =>
+      storeVolumeAnalysis(file, revision, gain),
+  );
   setupArtistHandlers();
   setupPlaylistHandlers();
   setupSessionHandlers();
@@ -23,3 +29,5 @@ export function registerIpcHandlers() {
   registerShellHandlers();
   registerTrackerHandlers();
 }
+import { ipcMain } from "electron";
+import { prepareVolumeAnalysis, storeVolumeAnalysis } from "../services/volumeAnalysis";

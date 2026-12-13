@@ -11,6 +11,7 @@ export const TEST_DEFAULT_CONFIG: UserConfig = {
   minSongsForAlbum: 3,
   themeColor: "#1db954",
   volume: 0.5,
+  normalizeVolume: false,
   gaplessPlayback: false,
   crossfadeSeconds: 0,
   pauseFadeMs: 0,

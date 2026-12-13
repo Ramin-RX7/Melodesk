@@ -13,6 +13,7 @@ import { colors } from "../../theme/colors";
 interface MiniPlayerProps {
   currentTrack?: FileItem;
   isPlaying: boolean;
+  analyzingVolume?: boolean;
   onTogglePlay: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -28,6 +29,7 @@ interface MiniPlayerProps {
 export const MiniPlayer: React.FC<MiniPlayerProps> = ({
   currentTrack,
   isPlaying,
+  analyzingVolume,
   onTogglePlay,
   onNext,
   onPrevious,
@@ -232,10 +234,10 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
               backgroundColor: colors.textPrimary,
               color: colors.bgBlack,
             }}
-            title={isPlaying ? "Pause" : "Play"}
+            title={analyzingVolume ? "Cancel volume analysis" : isPlaying ? "Pause" : "Play"}
             onClick={onTogglePlay}
           >
-            {isPlaying ? <IoPause /> : <IoPlay />}
+            {isPlaying || analyzingVolume ? <IoPause /> : <IoPlay />}
           </button>
           <button
             style={{ ...ctrlBtn, width: "34px", height: "34px", fontSize: "16px" }}

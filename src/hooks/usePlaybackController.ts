@@ -2,8 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { AppNotification, FileItem, UserConfig } from "../renderer/types";
 import { shuffleArray } from "../utils/array";
+import { replayGainFactor } from "../utils/replayGain";
 import { useAudioPlayer } from "./useAudioPlayer";
 import { useQueue } from "./useQueue";
+import { useTrackVolumeAnalysis } from "./useTrackVolumeAnalysis";
 import type { UndoAction } from "./useToasts";
 
 type Props = {
@@ -48,10 +50,128 @@ export function usePlaybackController({
     setIsPlaying,
     startPlayback,
     pausePlayback,
+    togglePlay: toggleAudio,
+    togglePlayFromSpace: toggleAudioFromSpace,
   } = audioState;
   const [trackOccurrence, setTrackOccurrence] = useState(0);
+  const [analyzingVolume, setAnalyzingVolume] = useState(false);
+  const volume = useTrackVolumeAnalysis();
+  const { prepareBackground } = volume;
+  const normalizeVolume = config?.normalizeVolume === true;
+  const latestStart = useRef(startPlayback);
+  latestStart.current = startPlayback;
+  const startedPath = useRef<string | null>(null);
+  const selectionVersion = useRef(0);
+  const pendingStart = useRef<{
+    controller: AbortController;
+    timer: ReturnType<typeof setTimeout>;
+    finish: (gain: number, unavailable?: boolean) => void;
+  } | null>(null);
 
-  const playTrack = (track: FileItem, newQueue?: FileItem[], explicitIndex?: number) => {
+  const cancelStart = () => {
+    selectionVersion.current++;
+    const request = pendingStart.current;
+    if (!request) return;
+    pendingStart.current = null;
+    clearTimeout(request.timer);
+    request.controller.abort();
+    setAnalyzingVolume(false);
+  };
+
+  useEffect(
+    () => () => {
+      const request = pendingStart.current;
+      pendingStart.current = null;
+      if (request) {
+        clearTimeout(request.timer);
+        request.controller.abort();
+      }
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (!normalizeVolume) pendingStart.current?.finish(1);
+  }, [normalizeVolume]);
+
+  const startSelected = (track: FileItem, waitForAnalysis: boolean, resume = false) => {
+    cancelStart();
+    volume.cancelBackground();
+    if (!audioRef.current) return;
+    const begin = (gain: number) => {
+      if (resume) transport.updateTrackGain(track.path, gain, false);
+      else transport.load(track.path, gain);
+      startedPath.current = track.path;
+      latestStart.current();
+    };
+
+    if (
+      !waitForAnalysis ||
+      !normalizeVolume ||
+      track.metadata?.replayGain ||
+      volume.cached(track)
+    ) {
+      begin(volume.factorFor(track));
+      return;
+    }
+
+    pausePlayback();
+    if (!resume) transport.clear();
+    setAnalyzingVolume(true);
+    const controller = new AbortController();
+    const finish = (gain: number, unavailable = false) => {
+      if (pendingStart.current?.controller !== controller) return;
+      cancelStart();
+      if (unavailable) {
+        notify({
+          level: "info",
+          message: "Volume analysis was unavailable. Playing at the usual level.",
+        });
+      }
+      begin(gain);
+    };
+    const timer = setTimeout(() => finish(1, true), 10_000);
+    pendingStart.current = { controller, timer, finish };
+    void volume
+      .measure(track, controller.signal)
+      .then(({ result, unavailable }) => finish(replayGainFactor(result?.gain), unavailable));
+  };
+
+  const resumePlayback = () => {
+    if (pendingStart.current) return;
+    if (currentTrack && !transport.path) {
+      startSelected(currentTrack, true);
+    } else if (
+      currentTrack &&
+      startedPath.current !== currentTrack.path &&
+      transport.path === currentTrack.path.replace(/\\/g, "/")
+    ) {
+      startSelected(currentTrack, true, true);
+    } else {
+      startPlayback();
+    }
+  };
+
+  const togglePlay = (fromSpace = false) => {
+    if (pendingStart.current) {
+      cancelStart();
+      return;
+    }
+    if (!isPlaying) {
+      resumePlayback();
+    } else if (fromSpace) {
+      toggleAudioFromSpace();
+    } else {
+      toggleAudio();
+    }
+  };
+
+  const playTrack = (
+    track: FileItem,
+    newQueue?: FileItem[],
+    explicitIndex?: number,
+    waitForAnalysis = true,
+  ) => {
     setCurrentTrack(track);
 
     if (newQueue) {
@@ -80,22 +200,19 @@ export function usePlaybackController({
       setDuration(0);
     }
 
-    if (audioRef.current) {
-      transport.load(track.path);
-      startPlayback();
-    }
+    startSelected(track, waitForAnalysis);
   };
 
   // The loaded song's file was moved or renamed: load it from its new path and carry on from the
   // same position. The play tracker keeps counting it as the same listen (data-relocating).
-  const relocateCurrent = (fromPath: string, toPath: string) => {
+  const relocateCurrent = (fromPath: string, toPath: string, replayGain = transport.trackGain) => {
     const audio = audioRef.current;
     if (!audio || loadedFilePath() !== fromPath.replace(/\\/g, "/")) return;
     if (transport.relocateBuffer(toPath)) return;
     const position = audio.currentTime;
     const wasPlaying = !audio.paused;
     audio.dataset.relocating = "true";
-    transport.load(toPath);
+    transport.load(toPath, replayGain);
     audio.addEventListener(
       "loadedmetadata",
       () => {
@@ -128,7 +245,7 @@ export function usePlaybackController({
       : "the file couldn't be played (damaged or unsupported format)";
     if (missing) window.api.refreshLibrary();
 
-    const { handleNext, queueLength } = mediaActionsRef.current;
+    const { skipUnplayable, queueLength } = mediaActionsRef.current;
     if (!wasPlaying) {
       notify({ level: "error", message: `Can't play "${name}": ${reason}.` });
       return;
@@ -143,7 +260,7 @@ export function usePlaybackController({
       return;
     }
     notify({ level: "error", message: `Skipped "${name}": ${reason}.` });
-    handleNext();
+    skipUnplayable();
   };
 
   // The <audio> element failed to load its source.
@@ -192,19 +309,17 @@ export function usePlaybackController({
     if (firstSong.metadata?.duration) setDuration(firstSong.metadata.duration);
     else setDuration(0);
 
-    if (audioRef.current) {
-      transport.load(firstSong.path);
-      startPlayback();
-    }
+    startSelected(firstSong, true);
   };
 
   const nextIndex =
     currentIndex + 1 < activeQueue.length ? currentIndex + 1 : repeatMode === "all" ? 0 : -1;
 
-  const handleNext = () => {
+  const advanceQueue = (waitForAnalysis: boolean) => {
     const track = activeQueue[nextIndex];
-    if (track) playTrack(track, undefined, nextIndex);
+    if (track) playTrack(track, undefined, nextIndex, waitForAnalysis);
   };
+  const handleNext = () => advanceQueue(true);
 
   const handlePrevious = () => {
     if (activeQueue.length === 0) return;
@@ -229,12 +344,14 @@ export function usePlaybackController({
   const handleEnded = () => {
     if (repeatMode === "one") {
       if (audioRef.current) {
+        if (currentTrack)
+          transport.updateTrackGain(currentTrack.path, volume.factorFor(currentTrack), false);
         transport.seek(0);
         startPlayback();
       }
     } else {
       if (!activeQueue[nextIndex]) setIsPlaying(false);
-      handleNext();
+      advanceQueue(false);
     }
   };
 
@@ -243,16 +360,39 @@ export function usePlaybackController({
   const fadeSeconds =
     repeatMode === "one" || config?.gaplessPlayback ? 0 : (config?.crossfadeSeconds ?? 0);
 
+  useEffect(() => {
+    if (normalizeVolume && isPlaying && currentTrack && !analyzingVolume) {
+      return prepareBackground(currentTrack, nextTrack, (pcmSize) =>
+        transport.canAnalyzeVolume(pcmSize),
+      );
+    }
+  }, [
+    normalizeVolume,
+    isPlaying,
+    currentTrack,
+    nextTrack,
+    analyzingVolume,
+    prepareBackground,
+    transport,
+  ]);
+
   // The next occurrence is recalculated from the same queue that Next and Ended use.
   // Refresh it before a browser event can commit an obsolete transition after a queue edit.
   useLayoutEffect(() => {
+    if (currentTrack?.metadata?.replayGain)
+      transport.updateTrackGain(
+        currentTrack.path,
+        replayGainFactor(currentTrack.metadata?.replayGain),
+      );
     transport.setNext(
-      nextTrack && (config?.gaplessPlayback || fadeSeconds)
+      nextTrack && !pendingStart.current && (config?.gaplessPlayback || fadeSeconds)
         ? {
             path: nextTrack.path,
             key: `${trackOccurrence}:${currentIndex}:${transitionIndex}`,
             fadeSeconds,
+            replayGain: volume.factorFor(nextTrack),
             advance: () => {
+              startedPath.current = nextTrack.path;
               setCurrentIndex(transitionIndex);
               setCurrentTrack(nextTrack);
               setDuration(transport.duration || nextTrack.metadata?.duration || 0);
@@ -268,9 +408,10 @@ export function usePlaybackController({
     e.preventDefault();
     const files = e.dataTransfer.files;
     if (files.length > 0) {
+      const request = ++selectionVersion.current;
       const file = files[0];
       const item = await window.api.getMetadata(window.api.getPathForFile(file));
-      if (item && item.isMedia) {
+      if (request === selectionVersion.current && item?.isMedia) {
         playTrack(item, [item]);
       }
     }
@@ -280,9 +421,13 @@ export function usePlaybackController({
   // makes them call the latest handlers.
   // Latest handlers/state for callbacks that run later (OS media keys, async error handling).
   const latestActions = () => ({
-    startPlayback,
-    pausePlayback,
+    startPlayback: resumePlayback,
+    pausePlayback: () => {
+      cancelStart();
+      pausePlayback();
+    },
     handleNext,
+    skipUnplayable: () => advanceQueue(false),
     handlePrevious,
     handleEnded,
     handleAudioPlay,
@@ -473,8 +618,9 @@ export function usePlaybackController({
     offerQueueUndo(result);
     if (!result.removedCurrent) return;
     if (result.track) {
-      playTrack(result.track, undefined, result.index);
+      playTrack(result.track, undefined, result.index, false);
     } else {
+      cancelStart();
       setCurrentTrack(null);
       transport.clear();
       setIsPlaying(false);
@@ -487,6 +633,9 @@ export function usePlaybackController({
   };
 
   return {
+    analyzingVolume,
+    togglePlay: () => togglePlay(),
+    togglePlayFromSpace: () => togglePlay(true),
     playTrack,
     handleShufflePlay,
     handleNext,

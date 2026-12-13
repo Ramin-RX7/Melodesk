@@ -14,6 +14,7 @@ import { QueueView } from "./components/Queue/QueueView";
 import { BulkSongAction, CoverArtScope, FileItem, SessionData, UserConfig } from "./types";
 import { GlobalSearchNavTarget } from "./components/GlobalSearch/GlobalSearch";
 import { normalizeGenre } from "../utils/metadata";
+import { replayGainFactor } from "../utils/replayGain";
 import { useAudioPlayer } from "../hooks/useAudioPlayer";
 import { useEqualizer } from "../hooks/useEqualizer";
 import { useLibrary } from "../hooks/useLibrary";
@@ -156,9 +157,6 @@ export default function App() {
 
     setDuration,
 
-    togglePlay,
-    togglePlayFromSpace,
-
     handleSeek,
     seekForward,
     seekBackward,
@@ -203,6 +201,9 @@ export default function App() {
 
   // Utilities that use both Playback and Queue
   const {
+    analyzingVolume,
+    togglePlay,
+    togglePlayFromSpace,
     playTrack,
     handleShufflePlay,
     handleNext,
@@ -244,7 +245,12 @@ export default function App() {
       byPath.get(t.path) ?? (t.hash ? byId.get(t.hash) : undefined) ?? t;
     if (currentTrack) {
       const fresh = refresh(currentTrack);
-      if (fresh.path !== currentTrack.path) relocateCurrent(currentTrack.path, fresh.path);
+      if (fresh.path !== currentTrack.path)
+        relocateCurrent(
+          currentTrack.path,
+          fresh.path,
+          fresh.metadata?.replayGain ? replayGainFactor(fresh.metadata.replayGain) : undefined,
+        );
     }
     refreshQueueTracks(refresh);
     setCurrentTrack((prev) => (prev ? refresh(prev) : prev));
@@ -373,8 +379,10 @@ export default function App() {
                   setDuration(trackToRestore.metadata.duration);
                 const audio = audioRef.current;
                 if (audio) {
-                  const normalizedPath = trackToRestore.path.replace(/\\/g, "/");
-                  audio.src = `media://${encodeURIComponent(normalizedPath)}`;
+                  transport.load(
+                    trackToRestore.path,
+                    replayGainFactor(trackToRestore.metadata?.replayGain),
+                  );
                   // Continue where the user left off (only if it's the song that was playing).
                   const position = session.position ?? 0;
                   if (trackToRestore.path === session.currentTrackPath && position > 0) {
@@ -785,6 +793,7 @@ export default function App() {
         <MiniPlayer
           currentTrack={currentTrack || undefined}
           isPlaying={isPlaying}
+          analyzingVolume={analyzingVolume}
           onTogglePlay={togglePlay}
           onNext={handleNext}
           onPrevious={handlePrevious}
@@ -1012,6 +1021,7 @@ export default function App() {
 
           <PlaybackBar
             isPlaying={isPlaying}
+            analyzingVolume={analyzingVolume}
             onTogglePlay={togglePlay}
             currentTrack={currentTrack || undefined}
             isFavorite={isFavorite}

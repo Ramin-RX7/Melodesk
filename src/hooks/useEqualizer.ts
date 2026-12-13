@@ -2,11 +2,13 @@ import { useEffect } from "react";
 import { UserConfig } from "../renderer/types";
 import { EQ_FREQUENCIES, FLAT, normalizeBands } from "../utils/equalizer";
 
+type PlaybackStream = { fade: GainNode; normalization: GainNode };
+
 type EqGraph = {
   ctx: AudioContext;
   input: BiquadFilterNode;
   output: GainNode;
-  streams: WeakMap<HTMLMediaElement, GainNode>;
+  streams: WeakMap<HTMLMediaElement, PlaybackStream>;
   filters: BiquadFilterNode[];
 };
 
@@ -51,11 +53,14 @@ export function getPlaybackGraph(el: HTMLMediaElement): EqGraph {
 export function connectPlaybackStream(graph: EqGraph, element: HTMLMediaElement) {
   const existing = graph.streams.get(element);
   if (existing) return existing;
-  const gain = graph.ctx.createGain();
-  graph.ctx.createMediaElementSource(element).connect(gain);
-  gain.connect(graph.input);
-  graph.streams.set(element, gain);
-  return gain;
+  const fade = graph.ctx.createGain();
+  const normalization = graph.ctx.createGain();
+  graph.ctx.createMediaElementSource(element).connect(normalization);
+  normalization.connect(fade);
+  fade.connect(graph.input);
+  const stream = { fade, normalization };
+  graph.streams.set(element, stream);
+  return stream;
 }
 
 /**

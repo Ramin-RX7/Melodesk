@@ -36,6 +36,9 @@ const api: Api = {
   getLibraryScanStatus: () => ipcRenderer.invoke("get-library-scan-status"),
   onLibraryScanStatus: subscribe("library-scan-status"),
   getMetadata: (filePath) => ipcRenderer.invoke("get-metadata", filePath),
+  prepareVolumeAnalysis: (file) => ipcRenderer.invoke("prepare-volume-analysis", file),
+  storeVolumeAnalysis: (file, revision, gain) =>
+    ipcRenderer.invoke("store-volume-analysis", file, revision, gain),
   // Path of a file dropped onto the window (File.path no longer exists since Electron 32). Also
   // lets media:// serve it: outside the library, only files the user dropped can be played.
   getPathForFile: (file) => {

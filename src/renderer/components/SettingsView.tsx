@@ -304,6 +304,13 @@ export function SettingsView({ config, setConfig, themeColor, confirm }: Props) 
           onChange={(v) => save({ volume: v })}
         />
         <ToggleRow
+          label="Normalize Volume"
+          description="Adjust each song’s playback level using its existing ReplayGain tags."
+          value={config.normalizeVolume}
+          themeColor={themeColor}
+          onChange={(normalizeVolume) => save({ normalizeVolume })}
+        />
+        <ToggleRow
           label="Gapless playback"
           description="Start the next track as soon as the current one ends. Available for supported FLAC, WAV, and MP3 files. Turning this on sets Crossfade to Off."
           value={config.gaplessPlayback}

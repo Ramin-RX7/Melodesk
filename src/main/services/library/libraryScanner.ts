@@ -119,6 +119,7 @@ const readMediaFile = async (fullPath: string, stats: fs.Stats): Promise<FileIte
 const isUnchanged = (cached: FileItem | undefined, stats: fs.Stats): cached is FileItem =>
   !!cached &&
   cached.mtime === stats.mtimeMs &&
+  (!cached.metadata || cached.metadata.replayGain !== undefined) &&
   (cached.metadata?.fileSize ?? stats.size) === stats.size;
 
 // Scans the given library folders in two phases: list every media file (fast), then read the

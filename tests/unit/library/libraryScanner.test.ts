@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
+import NodeID3 from "node-id3";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { CacheMap } from "../../../src/main/services/cacheService";
 import { hashPath } from "../../../src/main/services/hashUtil";
 import { ScanProgress } from "../../../src/main/services/library/libraryScanner";
 import { freshMain, profilePath, seedUserData, TestLibrary, useLibrary } from "../../helpers/main";
+import { silentMp3 } from "../../fixtures/generate.mjs";
+import { readTrackReplayGain, replayGainFactor } from "../../../src/utils/replayGain";
 
 let lib: TestLibrary;
 let scanner: typeof import("../../../src/main/services/library/libraryScanner");
@@ -24,7 +27,79 @@ const scan = (previous: CacheMap = {}, onProgress: (p: ScanProgress) => void = (
     onProgress,
   });
 
+function taggedFlac() {
+  const streamInfo = Buffer.alloc(34);
+  streamInfo.writeUInt16BE(192);
+  streamInfo.writeUInt16BE(192, 2);
+  streamInfo.writeBigUInt64BE((44100n << 44n) | (15n << 36n) | 192n, 10);
+  const fields = ["REPLAYGAIN_TRACK_GAIN=+3.00 dB", "REPLAYGAIN_TRACK_PEAK=0.9"];
+  const uint32 = (value: number) => {
+    const bytes = Buffer.alloc(4);
+    bytes.writeUInt32LE(value);
+    return bytes;
+  };
+  const comments = Buffer.concat([
+    uint32(0),
+    uint32(fields.length),
+    ...fields.flatMap((field) => [uint32(Buffer.byteLength(field)), Buffer.from(field)]),
+  ]);
+  // A single 192-sample constant subframe, with the FLAC header and frame CRCs.
+  const frame = Buffer.from("fff8190800ba00000030b2", "hex");
+  return Buffer.concat([
+    Buffer.from("fLaC"),
+    Buffer.from([0, 0, 0, streamInfo.length]),
+    streamInfo,
+    Buffer.from([0x84, 0, 0, comments.length]),
+    comments,
+    frame,
+  ]);
+}
+
 describe("scanLibrary", () => {
+  it("reads track ReplayGain in ID3 and FLAC tags and refreshes older cached metadata once", async () => {
+    const mp3 = lib.file("Library A/Tagged.mp3");
+    const flac = lib.file("Library A/Tagged.flac");
+    fs.writeFileSync(
+      mp3,
+      Buffer.concat([
+        NodeID3.create({
+          title: "Tagged",
+          userDefinedText: [
+            { description: "REPLAYGAIN_TRACK_GAIN", value: "-6.00 dB" },
+            { description: "REPLAYGAIN_TRACK_PEAK", value: "0.91" },
+            { description: "REPLAYGAIN_ALBUM_GAIN", value: "-15.00 dB" },
+          ],
+        }),
+        silentMp3(1),
+      ]),
+    );
+    fs.writeFileSync(flac, taggedFlac());
+
+    const cache: CacheMap = {};
+    await scan(cache);
+    expect(cache[hashPath(mp3)].metadata?.replayGain).toEqual({ gainDb: -6, peak: 0.91 });
+    expect(cache[hashPath(flac)].metadata?.replayGain).toEqual({ gainDb: 3, peak: 0.9 });
+    for (const original of [mp3, flac]) {
+      delete cache[hashPath(original)].metadata!.replayGain;
+    }
+    const refreshed = await scan(cache);
+    expect(refreshed.find((item) => item.path === mp3)?.metadata?.replayGain).toEqual({
+      gainDb: -6,
+      peak: 0.91,
+    });
+    expect(refreshed.find((item) => item.path === flac)?.metadata?.replayGain).toEqual({
+      gainDb: 3,
+      peak: 0.9,
+    });
+    const again = await scan(cache);
+    expect(again.find((item) => item.path === mp3)).toBe(
+      refreshed.find((item) => item.path === mp3),
+    );
+    expect(
+      again.find((item) => item.path.endsWith("field recording.wav"))?.metadata?.replayGain,
+    ).toBeNull();
+  });
+
   it("finds every audio file and nothing else", async () => {
     const files = await scan();
     expect(files.map((f) => f.name).sort()).toEqual(
@@ -93,6 +168,22 @@ describe("scanLibrary", () => {
     });
     expect(files.length).toBe(8);
   });
+});
+
+it("uses amplitude scaling and per-track clipping protection, ignoring malformed and album-only tags", () => {
+  expect(replayGainFactor({ gainDb: -6 })).toBeCloseTo(0.501187);
+  expect(replayGainFactor({ gainDb: 6, peak: 0.8 })).toBe(1.25);
+  expect(replayGainFactor({ gainDb: 6 })).toBe(1);
+  expect(replayGainFactor({ gainDb: 6, peak: -1 })).toBe(1);
+  expect(replayGainFactor({ gainDb: 0, peak: 1.25 })).toBe(0.8);
+  const parsed = readTrackReplayGain({
+    vorbis: [
+      { id: "REPLAYGAIN_TRACK_GAIN", value: "+12 dB garbage" },
+      { id: "REPLAYGAIN_ALBUM_GAIN", value: "-6 dB" },
+    ],
+  });
+  expect(parsed).toBeNull();
+  expect(replayGainFactor(parsed)).toBe(1);
 });
 
 describe("getDirectoryTree", () => {

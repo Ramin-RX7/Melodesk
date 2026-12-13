@@ -82,6 +82,7 @@ class FakeParam {
 
 class FakeNode {
   connections: unknown[] = [];
+  disconnect = vi.fn();
   connect = vi.fn((node: unknown) => {
     this.connections.push(node);
     return node;
@@ -99,7 +100,6 @@ class FakeBufferSource extends FakeNode {
   buffer?: AudioBuffer;
   start = vi.fn();
   stop = vi.fn();
-  disconnect = vi.fn();
   onended?: () => void;
 }
 

@@ -24,6 +24,7 @@ import {
 
 interface PlaybackBarProps {
   isPlaying: boolean;
+  analyzingVolume?: boolean;
   onTogglePlay: () => void;
   currentTrack?: FileItem;
   /** The player's <audio> element; the bar reads the playback position from it. */
@@ -55,6 +56,7 @@ interface PlaybackBarProps {
 
 export const PlaybackBar: React.FC<PlaybackBarProps> = ({
   isPlaying,
+  analyzingVolume,
   onTogglePlay,
   currentTrack,
   audioRef,
@@ -295,7 +297,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
                   cursor: "pointer",
                 }}
               >
-                {artists}
+                {analyzingVolume ? <span role="status">Analyzing volume…</span> : artists}
               </div>
             )}
           </div>
@@ -347,9 +349,9 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
               padding: "6px",
             }}
             onClick={onTogglePlay}
-            title={isPlaying ? "Pause" : "Play"}
+            title={analyzingVolume ? "Cancel volume analysis" : isPlaying ? "Pause" : "Play"}
           >
-            {isPlaying ? <IoPause /> : <IoPlay />}
+            {isPlaying || analyzingVolume ? <IoPause /> : <IoPlay />}
           </button>
           <button style={buttonStyle} onClick={onNext} title="Next">
             <IoPlaySkipForward />

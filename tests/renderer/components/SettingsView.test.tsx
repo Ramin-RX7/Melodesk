@@ -54,6 +54,14 @@ describe("SettingsView", () => {
   });
 
   describe("saving options", () => {
+    it("persists Normalize Volume as a single Playback switch", async () => {
+      const { user, setConfig } = renderSettings();
+      const normalize = screen.getByRole("switch", { name: "Normalize Volume" });
+      expect(normalize).toHaveAttribute("aria-checked", "false");
+      await user.click(normalize);
+      expect(saved()).toEqual([{ normalizeVolume: true }]);
+      expect(setConfig).toHaveBeenCalledWith(expect.objectContaining({ normalizeVolume: true }));
+    });
     it("saves the most recent track transition choice together and sends zero to disable fades", async () => {
       const { user } = renderSettings({ crossfadeSeconds: 2, pauseFadeMs: 250 });
       await user.click(screen.getByRole("switch", { name: "Gapless playback" }));

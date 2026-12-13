@@ -14,6 +14,7 @@ export function registerConfigHandlers() {
   ipcMain.handle("update-config", async (_event, partialConfig: Partial<UserConfig>) => {
     const currentConfig = getConfig();
     const newConfig = { ...currentConfig, ...partialConfig };
+    newConfig.normalizeVolume = newConfig.normalizeVolume === true;
     if (partialConfig.gaplessPlayback === true) newConfig.crossfadeSeconds = 0;
     else if (
       typeof partialConfig.crossfadeSeconds === "number" &&

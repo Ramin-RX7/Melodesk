@@ -65,8 +65,8 @@ describe("playback transitions", () => {
       expect(ref.current).toBe(incoming);
       expect(advance).toHaveBeenCalledOnce();
       expect(ctx.gains[1].gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, seconds);
-      expect(ctx.gains[2].gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, seconds);
-      expect(ctx.gains[1].connections).toEqual(ctx.gains[2].connections);
+      expect(ctx.gains[3].gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, seconds);
+      expect(ctx.gains[1].connections).toEqual(ctx.gains[3].connections);
       const ended = vi.fn();
       transport.events.addEventListener("ended", ended);
       fire(audio, "ended");
@@ -76,6 +76,38 @@ describe("playback transitions", () => {
       expect(audio.paused).toBe(true);
     },
   );
+
+  it("ramps track normalization independently of crossfade and master volume", async () => {
+    transport.load(first, 0.5);
+    setMedia(audio, { paused: false, duration: 30, currentTime: 25 });
+    const advance = vi.fn();
+    transport.setNext({ path: second, key: "next", fadeSeconds: 5, replayGain: 0.8, advance });
+    const incoming = ctx.sources[1].element;
+    Object.defineProperty(incoming, "readyState", { value: 4 });
+    setMedia(incoming, { duration: 30 });
+    transport.setVolume(0.35);
+    expect(ctx.gains[2].gain.value).toBe(1);
+    expect(ctx.gains[4].gain.value).toBe(1);
+    ctx.currentTime = 0.1;
+    transport.setNormalizeVolume(true);
+    expect(ctx.gains[2].gain.setTargetAtTime).toHaveBeenLastCalledWith(0.5, 0.1, 0.01);
+    expect(ctx.gains[4].gain.setTargetAtTime).toHaveBeenLastCalledWith(0.8, 0.1, 0.01);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(ref.current).toBe(incoming);
+    transport.updateTrackGain(second, 0.65);
+    expect(ctx.gains[4].gain.value).toBe(0.65);
+    expect(ctx.gains[2].gain.value).toBe(0.5);
+    expect(audio.volume).toBe(0.35);
+    expect(incoming.volume).toBe(0.35);
+    transport.setNormalizeVolume(false);
+    expect(ctx.gains[2].gain.value).toBe(1);
+    expect(ctx.gains[4].gain.value).toBe(1);
+    expect(ctx.gains[1].gain.linearRampToValueAtTime).toHaveBeenCalledExactlyOnceWith(0, 5.1);
+    expect(ctx.gains[3].gain.linearRampToValueAtTime).toHaveBeenCalledExactlyOnceWith(1, 5.1);
+    transport.load("/music/untagged.wav");
+    transport.setNormalizeVolume(true);
+    expect(ctx.gains[4].gain.value).toBe(1);
+  });
 
   it("schedules verified decoded tracks on the same clock and cancels that boundary on seek", async () => {
     const file = Uint8Array.from(silentWav(2));
@@ -90,12 +122,22 @@ describe("playback transitions", () => {
     );
     const buffer = { duration: 2, length: 96000, numberOfChannels: 1 } as AudioBuffer;
     ctx.decodeAudioData.mockResolvedValue(buffer);
+    transport.setNormalizeVolume(true);
+    transport.load(first, 0.5);
     await transport.play(true);
     const advance = vi.fn();
-    transport.setNext({ path: second, key: "next", fadeSeconds: 0, advance });
+    transport.setNext({ path: second, key: "next", fadeSeconds: 0, replayGain: 0.7, advance });
     await vi.advanceTimersByTimeAsync(0);
     expect(ctx.buffers[0].start).toHaveBeenCalledWith(0, 0);
     expect(ctx.buffers[1].start).toHaveBeenCalledWith(2, 0);
+    expect(ctx.buffers[0].connections).toEqual([ctx.gains[4]]);
+    expect(ctx.buffers[1].connections).toEqual([ctx.gains[5]]);
+    expect(ctx.gains[4].gain.value).toBe(0.5);
+    expect(ctx.gains[5].gain.value).toBe(0.7);
+    transport.setNormalizeVolume(false);
+    expect(ctx.gains[4].gain.value).toBe(1);
+    expect(ctx.gains[5].gain.value).toBe(1);
+    transport.setNormalizeVolume(true);
 
     ctx.currentTime = 0.5;
     transport.seek(1);

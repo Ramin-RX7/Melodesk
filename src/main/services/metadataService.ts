@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 
 import { FileItem } from "../../renderer/types";
+import { readTrackReplayGain } from "../../utils/replayGain";
 import { normalizeTimedLyrics, type TimedLyric } from "../../utils/syncedLyrics";
 import { ART_CACHE_DIR, contentHash } from "./artCacheService";
 import { importEsm } from "./esmImport";
@@ -24,10 +25,18 @@ export interface ParsedAudio {
     lyrics?: (string | { text?: string; syncText?: unknown[] })[] | string;
     picture?: { data: Uint8Array; format: string; type?: string }[];
   };
-  format: { duration?: number; codec?: string; container?: string; bitrate?: number };
+  format: {
+    duration?: number;
+    codec?: string;
+    container?: string;
+    bitrate?: number;
+    numberOfChannels?: number;
+  };
 }
 
-type MusicMetadata = { parseFile: (filePath: string) => Promise<ParsedAudio> };
+type MusicMetadata = {
+  parseFile: (filePath: string, options?: { skipCovers: boolean }) => Promise<ParsedAudio>;
+};
 let musicMetadata: MusicMetadata | null = null;
 
 // Named after the image itself (see artCacheService), so the file is only written once.
@@ -171,6 +180,7 @@ export const extractMetadata = (
     album: metadata.common.album,
     genre: metadata.common.genre,
     duration: metadata.format.duration,
+    channels: metadata.format.numberOfChannels,
     picture: artPath,
     year:
       metadata.common.year ||
@@ -182,6 +192,7 @@ export const extractMetadata = (
     bitrate: metadata.format.bitrate,
     bpm: metadata.common.bpm,
     lyrics: lyricsOf(metadata),
+    replayGain: readTrackReplayGain(metadata.native),
   };
 };
 
@@ -215,3 +226,9 @@ export const readSongMetadata = async (filePath: string) => {
   const artPath = picture ? saveArt(Buffer.from(picture.data), picture.format) : undefined;
   return extractMetadata(parsed, filePath, artPath);
 };
+
+export async function readAudioAnalysisInfo(filePath: string) {
+  musicMetadata ??= await importEsm<MusicMetadata>("music-metadata");
+  const { format } = await musicMetadata.parseFile(filePath, { skipCovers: true });
+  return { duration: format.duration, channels: format.numberOfChannels };
+}
