@@ -1,14 +1,15 @@
 import { ipcMain } from "electron";
+import fs from "fs/promises";
 import path from "path";
 
 import { TagEdits } from "../../renderer/types";
 
 import { isMediaFile } from "../services/library/mediaUtils";
 import { importEsm } from "../services/esmImport";
-import { readSongMetadata } from "../services/metadataService";
+import { readLyricsMetadata, readSongMetadata } from "../services/metadataService";
 import { getCache } from "../services/cacheService";
 import { hashPath } from "../services/hashUtil";
-import { serializeTagWrite } from "../services/mp3Lyrics";
+import { fileRevision, replaceMp3Details, serializeTagWrite } from "../services/mp3Lyrics";
 
 // A library song keeps its id after being moved, so it's taken from the cache when known.
 const songId = (filePath: string) => getCache()[hashPath(filePath)]?.hash ?? hashPath(filePath);
@@ -57,6 +58,11 @@ export function registerMetadataHandlers() {
     }
     try {
       return await serializeTagWrite(track.path, async () => {
+        const revision = fileRevision(await fs.lstat(track.path, { bigint: true }));
+        const lyrics = await readLyricsMetadata(track.path);
+        if (lyrics.hasSyncedLyrics && lyrics.isMp3) {
+          return (await replaceMp3Details(track.path, revision, tags)).status === "saved";
+        }
         nodeId3Module ??= await importEsm("node-id3");
         return nodeId3Module!.default.update(tags, track.path) === true;
       });

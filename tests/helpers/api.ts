@@ -134,6 +134,8 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     getLyricsState: async () => ({ status: "unsupported" }),
     fetchLyrics: async () => ({ status: "no-match" }),
     saveLyrics: async () => ({ status: "write-failed" }),
+    importLrc: async () => ({ status: "cancelled" }),
+    saveSyncedLyrics: async () => ({ status: "write-failed" }),
     getArtistInfo: async () => null,
     getArtistPictures: async () => ({}),
     updateArtistInfo: async (name, data) => ({ name, ...data }),

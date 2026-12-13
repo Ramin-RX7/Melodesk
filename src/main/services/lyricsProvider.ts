@@ -1,5 +1,6 @@
 import { app, net } from "electron";
 import type { LyricsCandidate, LyricsFailure } from "../../renderer/types";
+import { parseLrc } from "../../utils/syncedLyrics";
 
 type TrackSignature = { title: string; artist: string; album: string; duration?: number };
 type Lookup =
@@ -33,9 +34,18 @@ const equal = (a: string, b: string) => comparable(a) === comparable(b);
 
 const candidateOf = (value: unknown): LyricsCandidate | undefined => {
   if (typeof value !== "object" || value === null) return;
-  const { id, trackName, artistName, albumName, duration, instrumental, plainLyrics } =
-    value as Record<string, unknown>;
+  const {
+    id,
+    trackName,
+    artistName,
+    albumName,
+    duration,
+    instrumental,
+    plainLyrics,
+    syncedLyrics,
+  } = value as Record<string, unknown>;
   const text = normalizeLyricsText(plainLyrics);
+  const timed = parseLrc(syncedLyrics);
   if (
     typeof id !== "number" ||
     !Number.isSafeInteger(id) ||
@@ -47,10 +57,18 @@ const candidateOf = (value: unknown): LyricsCandidate | undefined => {
     !Number.isFinite(duration) ||
     duration < 0 ||
     instrumental !== false ||
-    text === undefined
+    (text === undefined && timed === undefined)
   )
     return;
-  return { id, title: trackName, artist: artistName, album: albumName, duration, text };
+  return {
+    id,
+    title: trackName,
+    artist: artistName,
+    album: albumName,
+    duration,
+    ...(text === undefined ? {} : { text }),
+    ...(timed === undefined ? {} : { syncedLyrics: timed }),
+  };
 };
 
 type ResponseResult = { status: "ok"; value: unknown } | LyricsFailure;
@@ -173,7 +191,10 @@ export async function lookupLyrics(track: TrackSignature, filenameTitle: string)
     return {
       status: "review",
       candidates: [...candidates.values()].sort(
-        (a, b) => agreement(b) - agreement(a) || difference(a) - difference(b),
+        (a, b) =>
+          agreement(b) - agreement(a) ||
+          difference(a) - difference(b) ||
+          Number(!!b.syncedLyrics) - Number(!!a.syncedLyrics),
       ),
     };
   }

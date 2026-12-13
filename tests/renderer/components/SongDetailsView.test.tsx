@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { SongDetailsView } from "../../../src/renderer/components/SongDetailsView";
+import { PlaybackTransport } from "../../../src/hooks/playbackTransport";
+import type { LyricsPlayback } from "../../../src/renderer/components/TimedLyrics";
 import { FileItem, LyricsFetchResult } from "../../../src/renderer/types";
 import { fakeApi, installApi } from "../../helpers/api";
 import { song } from "../../helpers/songs";
@@ -18,7 +20,7 @@ const mp3 = song({
 });
 const flac = song({ path: "C:\\Music\\track.flac", title: "Lossless" });
 
-const renderDetails = (track: FileItem = mp3) => {
+const renderDetails = (track: FileItem = mp3, lyricsPlayback?: LyricsPlayback) => {
   const handlers = { onTrackUpdated: vi.fn(), notify: vi.fn() };
   const view = (currentTrack: FileItem) => (
     <SongDetailsView
@@ -26,6 +28,7 @@ const renderDetails = (track: FileItem = mp3) => {
       themeColor="#000"
       onBack={vi.fn()}
       onNavigate={vi.fn()}
+      lyricsPlayback={lyricsPlayback}
       {...handlers}
     />
   );
@@ -127,6 +130,62 @@ describe("embedded lyrics", () => {
     await user.click(screen.getByRole("button", { name: /show lyrics/i }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Fetch Lyrics" })).toBeEnabled());
   };
+
+  it("opens on Synced, follows playback, seeks on click, and keeps Normal selectable", async () => {
+    const syncedLyrics = [
+      { atMs: 2000, text: "First line" },
+      { atMs: 4500, text: "Next line" },
+    ];
+    installApi({ getLyricsState: async () => ({ ...ready, syncedLyrics }) });
+    const audio = document.createElement("audio");
+    const transport = new PlaybackTransport({ current: audio });
+    const seek = vi.fn();
+    const { user } = renderDetails(mp3, { transport, seek });
+    await open(user);
+    expect(screen.getByRole("button", { name: "Synced" })).toHaveAttribute("aria-pressed", "true");
+    const first = screen.getByRole("button", { name: "First line" });
+    expect(first).not.toHaveAttribute("aria-current");
+    act(() => {
+      audio.currentTime = 3;
+      transport.events.dispatchEvent(new Event("seeked"));
+    });
+    expect(first).toHaveAttribute("aria-current", "true");
+    await user.click(screen.getByRole("button", { name: "Next line" }));
+    expect(seek).toHaveBeenCalledWith(4.5);
+    await user.click(screen.getByRole("button", { name: "Normal" }));
+    expect(screen.getByText(ready.lyrics)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close lyrics" }));
+    await open(user);
+    expect(screen.getByRole("button", { name: "Synced" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("validates pasted LRC, previews it, and asks before replacing synced lyrics", async () => {
+    const syncedLyrics = [{ atMs: 2000, text: "First line" }];
+    installApi({
+      getLyricsState: async () => ({ ...ready, syncedLyrics }),
+      saveSyncedLyrics: async () => ({ status: "saved", track: updated, synced: true }),
+    });
+    const { user } = renderDetails();
+    await open(user);
+    await user.click(screen.getByRole("button", { name: "Paste LRC" }));
+    const field = screen.getByRole("textbox", { name: "LRC text" });
+    await user.type(field, "Untimed text");
+    await user.click(screen.getByRole("button", { name: "Preview LRC" }));
+    expect(screen.getByText(/UTF-8 LRC/)).toBeInTheDocument();
+    expect(fakeApi().saveSyncedLyrics).not.toHaveBeenCalled();
+    await user.clear(field);
+    await user.paste("[00:05.15]Replacement");
+    await user.click(screen.getByRole("button", { name: "Preview LRC" }));
+    expect(screen.getByText("Replacement")).toBeInTheDocument();
+    expect(fakeApi().saveSyncedLyrics).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Replace Synced Lyrics" }));
+    expect(fakeApi().saveSyncedLyrics).toHaveBeenCalledWith(
+      mp3.path,
+      ready.revision,
+      [{ atMs: 5150, text: "Replacement" }],
+      undefined,
+    );
+  });
 
   it("keeps a failed manual draft and saves it when the user retries", async () => {
     const save = vi

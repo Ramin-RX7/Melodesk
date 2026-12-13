@@ -66,6 +66,9 @@ const api: Api = {
   fetchLyrics: (filePath, revision) => ipcRenderer.invoke("fetch-lyrics", filePath, revision),
   saveLyrics: (filePath, revision, text) =>
     ipcRenderer.invoke("save-lyrics", filePath, revision, text),
+  importLrc: () => ipcRenderer.invoke("import-lrc"),
+  saveSyncedLyrics: (filePath, revision, lines, plain) =>
+    ipcRenderer.invoke("save-synced-lyrics", filePath, revision, lines, plain),
   getArtistInfo: (name) => ipcRenderer.invoke("get-artist-info", name),
   getArtistPictures: () => ipcRenderer.invoke("get-artist-pictures"),
   updateArtistInfo: (name, data) => ipcRenderer.invoke("update-artist-info", name, data),

@@ -996,6 +996,11 @@ export default function App() {
                     }
                     openLyrics={openLyricsOnDetails}
                     onLyricsConsumed={() => setOpenLyricsOnDetails(false)}
+                    lyricsPlayback={
+                      currentTrack?.path === detailsTrack.path
+                        ? { transport, seek: handleSeek }
+                        : undefined
+                    }
                     notify={showToast}
                   />
                 ) : null;

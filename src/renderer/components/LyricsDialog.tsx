@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { IoSearch } from "react-icons/io5";
 import { colors } from "../theme/colors";
+import { parseLrc, type TimedLyric } from "../../utils/syncedLyrics";
+import { TimedLyrics, type LyricsPlayback } from "./TimedLyrics";
 import type {
   FileItem,
   LyricsCandidate,
@@ -13,6 +15,7 @@ type Props = {
   track: FileItem;
   onClose: () => void;
   onTrackUpdated: (track: FileItem) => void;
+  playback?: LyricsPlayback;
 };
 
 const messages: Record<Exclude<LyricsFailure["status"], "cooldown">, string> = {
@@ -20,10 +23,11 @@ const messages: Record<Exclude<LyricsFailure["status"], "cooldown">, string> = {
   "unsupported-tag": "This MP3’s tags can’t be safely updated.",
   changed: "This file changed on disk. Reload its lyrics before trying again.",
   "invalid-text": "Enter lyrics under 64 KB in plain text.",
+  "invalid-lrc": "Use a UTF-8 LRC under 64 KB with valid line timestamps, such as [00:12.50].",
   "read-failed": "The lyrics couldn’t be read from this file.",
   "write-failed": "The lyrics couldn’t be saved. Check that the file is writable and try again.",
   "no-match": "No matching song was found on LRCLIB.",
-  "no-plain-lyrics": "LRCLIB has no plain lyrics for this song.",
+  "no-plain-lyrics": "LRCLIB has no usable lyrics for this song.",
   timeout: "The lyrics lookup timed out. Try again.",
   "provider-error": "Couldn’t reach LRCLIB or read its response. Try again.",
 };
@@ -36,7 +40,7 @@ const button: CSSProperties = {
   borderRadius: "8px",
 };
 
-export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
+export function LyricsDialog({ track, onClose, onTrackUpdated, playback }: Props) {
   const headingId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -46,12 +50,16 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
   const [failure, setFailure] = useState<LyricsFailure>();
   const [cooldown, setCooldown] = useState<LyricsCooldown>();
   const [seconds, setSeconds] = useState(0);
-  const [busy, setBusy] = useState<"fetch" | "save" | "reload">();
+  const [busy, setBusy] = useState<"fetch" | "save" | "reload" | "import" | "save-synced">();
   const [saved, setSaved] = useState(false);
   const [draft, setDraft] = useState<string>();
   const [candidates, setCandidates] = useState<LyricsCandidate[]>();
   const [source, setSource] = useState<LyricsCandidate>();
+  const [modeChoice, setModeChoice] = useState<"normal" | "synced">();
+  const [paste, setPaste] = useState<string>();
+  const [preview, setPreview] = useState<{ lines: TimedLyric[]; plain?: string }>();
   const editing = draft !== undefined;
+  const hasDraft = editing || paste !== undefined || !!preview || !!candidates;
 
   const isMp3 = track.name.toLowerCase().endsWith(".mp3");
   useEffect(() => {
@@ -97,28 +105,39 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
     setDraft(undefined);
     setCandidates(undefined);
     setSource(undefined);
+    setPaste(undefined);
+    setPreview(undefined);
   };
 
   const run = async (action: NonNullable<typeof busy>) => {
-    if (inFlight.current || (action !== "reload" && state?.status !== "ready")) return;
+    if (
+      inFlight.current ||
+      (action !== "reload" && state?.status !== "ready") ||
+      (action === "save-synced" && !preview)
+    )
+      return;
     inFlight.current = true;
     setBusy(action);
     setSaved(false);
     setFailure(undefined);
     try {
       const revision = state?.status === "ready" ? state.revision : "";
-      const result =
-        action === "fetch"
-          ? await window.api.fetchLyrics(track.path, revision)
-          : action === "save"
-            ? await window.api.saveLyrics(track.path, revision, draft ?? "")
-            : await window.api.getLyricsState(track.path);
+      const request = {
+        fetch: () => window.api.fetchLyrics(track.path, revision),
+        save: () => window.api.saveLyrics(track.path, revision, draft ?? ""),
+        reload: () => window.api.getLyricsState(track.path),
+        import: () => window.api.importLrc(),
+        "save-synced": () =>
+          window.api.saveSyncedLyrics(track.path, revision, preview!.lines, preview!.plain),
+      };
+      const result = await request[action]();
       if (!active.current) return;
       switch (result.status) {
         case "saved": {
           onTrackUpdated(result.track);
           endEdit();
           setSaved(true);
+          if (result.synced) setModeChoice("synced");
           setState(undefined);
           const refreshed = await window.api
             .getLyricsState(track.path)
@@ -134,6 +153,11 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
           endEdit();
           setCandidates(result.candidates);
           break;
+        case "preview":
+          setPreview({ lines: result.lines });
+          break;
+        case "cancelled":
+          break;
         case "cooldown":
           setSeconds(Math.max(0, Math.ceil((result.retryAt - Date.now()) / 1000)));
           setCooldown(result);
@@ -147,7 +171,7 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
           status:
             action === "fetch"
               ? "provider-error"
-              : action === "save"
+              : action === "save" || action === "save-synced"
                 ? "write-failed"
                 : "read-failed",
         });
@@ -168,6 +192,20 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
   const error = failure ?? (state?.status !== "ready" ? state : undefined);
   const canEdit = state?.status === "ready" && !busy && failure?.status !== "changed";
   const lyrics = state?.status === "ready" ? state.lyrics : track.metadata?.lyrics;
+  const synced = state?.status === "ready" ? state.syncedLyrics : undefined;
+  const hasSynced = state?.status === "ready" && (state.hasSyncedLyrics || !!synced?.length);
+  const mode = modeChoice ?? (synced?.length ? "synced" : "normal");
+  const selectCandidate = (candidate: LyricsCandidate) => {
+    endEdit();
+    setSource(candidate);
+    if (candidate.syncedLyrics?.length) {
+      setModeChoice("synced");
+      setPreview({ lines: candidate.syncedLyrics, plain: candidate.text });
+    } else if (candidate.text !== undefined) {
+      setModeChoice("normal");
+      setDraft(candidate.text);
+    }
+  };
 
   return (
     <div
@@ -240,13 +278,31 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
             ×
           </button>
         </div>
+        <div
+          role="group"
+          aria-label="Lyrics view"
+          style={{ display: "flex", gap: "8px", marginBottom: "12px" }}
+        >
+          {(["synced", "normal"] as const).map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              aria-pressed={mode === choice}
+              style={{ ...button, fontWeight: mode === choice ? "bold" : undefined }}
+              disabled={hasDraft || !!busy || (isMp3 && !state)}
+              onClick={() => setModeChoice(choice)}
+            >
+              {choice === "synced" ? "Synced" : "Normal"}
+            </button>
+          ))}
+        </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
           {isMp3 && state?.status !== "unsupported" && (
             <>
               <button
                 type="button"
                 style={button}
-                disabled={!canEdit || seconds > 0 || draft !== undefined}
+                disabled={!canEdit || seconds > 0 || hasDraft}
                 onClick={() => void run("fetch")}
               >
                 {busy === "fetch"
@@ -255,19 +311,44 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
                     ? `Fetch Lyrics (${seconds}s)`
                     : "Fetch Lyrics"}
               </button>
-              <button
-                type="button"
-                style={button}
-                disabled={!canEdit || draft !== undefined}
-                onClick={() => {
-                  endEdit();
-                  setFailure(undefined);
-                  setSaved(false);
-                  setDraft(lyrics ?? "");
-                }}
-              >
-                Edit Lyrics
-              </button>
+              {mode === "normal" ? (
+                <button
+                  type="button"
+                  style={button}
+                  disabled={!canEdit || hasDraft}
+                  onClick={() => {
+                    endEdit();
+                    setFailure(undefined);
+                    setSaved(false);
+                    setDraft(lyrics ?? "");
+                  }}
+                >
+                  Edit Lyrics
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    style={button}
+                    disabled={!canEdit || hasDraft}
+                    onClick={() => void run("import")}
+                  >
+                    Import .lrc
+                  </button>
+                  <button
+                    type="button"
+                    style={button}
+                    disabled={!canEdit || hasDraft}
+                    onClick={() => {
+                      setPaste("");
+                      setSaved(false);
+                      setFailure(undefined);
+                    }}
+                  >
+                    Paste LRC
+                  </button>
+                </>
+              )}
             </>
           )}
           <button type="button" style={button} onClick={searchWeb}>
@@ -297,16 +378,13 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
                   type="button"
                   style={button}
                   disabled={!!busy}
-                  onClick={() => {
-                    setCandidates(undefined);
-                    setSource(candidate);
-                    setDraft(candidate.text);
-                  }}
+                  onClick={() => selectCandidate(candidate)}
                 >
                   {[
                     candidate.title,
                     candidate.artist,
                     candidate.album,
+                    candidate.syncedLyrics?.length ? "Synced" : undefined,
                     `${Math.floor(candidate.duration / 60)}:${String(Math.floor(candidate.duration % 60)).padStart(2, "0")}`,
                   ]
                     .filter(Boolean)
@@ -316,65 +394,54 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
             ))}
           </ul>
         )}
-        {draft === undefined ? (
-          <p
-            style={{
-              whiteSpace: "pre-wrap",
-              overflowWrap: "anywhere",
-              lineHeight: 1.8,
-              color: colors.textSecondary,
-              userSelect: "text",
-            }}
-          >
-            {lyrics || "No lyrics available for this song."}
-          </p>
-        ) : (
+        {candidates && (
+          <button type="button" style={button} onClick={endEdit}>
+            Cancel
+          </button>
+        )}
+        {mode === "synced" && !candidates && paste !== undefined && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void run("save");
+              const lines = parseLrc(paste);
+              if (!lines) {
+                setFailure({ status: "invalid-lrc" });
+                return;
+              }
+              setFailure(undefined);
+              setPaste(undefined);
+              setPreview({ lines });
             }}
           >
-            {source && (
-              <p>
-                From LRCLIB · {source.title} · {source.artist}
-                {lyrics && ". Saving replaces the lyrics on this file."}
-              </p>
-            )}
             <label style={{ display: "block", margin: "16px 0 8px" }}>
-              Lyrics text
+              LRC text
               <textarea
-                ref={editor}
-                rows={10}
-                value={draft}
+                autoFocus
+                value={paste}
+                onChange={(event) => setPaste(event.target.value)}
                 dir="auto"
-                onChange={(event) => setDraft(event.target.value)}
-                readOnly={busy === "save"}
+                rows={7}
                 style={{
                   display: "block",
                   width: "100%",
                   boxSizing: "border-box",
                   padding: "10px",
-                  resize: "vertical",
                   background: colors.bgControl,
                   color: colors.textPrimary,
-                  border: `1px solid ${colors.border}`,
                   font: "inherit",
-                  marginTop: "8px",
                 }}
               />
             </label>
             <div style={{ display: "flex", gap: "8px" }}>
-              <button type="submit" style={button} disabled={!canEdit || !draft.trim()}>
-                {busy === "save" ? "Saving lyrics…" : "Save Lyrics"}
+              <button type="submit" style={button} disabled={!paste.trim()}>
+                Preview LRC
               </button>
               <button
                 type="button"
                 style={button}
-                disabled={!!busy}
                 onClick={() => {
                   endEdit();
-                  if (failure?.status !== "changed") setFailure(undefined);
+                  setFailure(undefined);
                 }}
               >
                 Cancel
@@ -382,6 +449,121 @@ export function LyricsDialog({ track, onClose, onTrackUpdated }: Props) {
             </div>
           </form>
         )}
+        {mode === "synced" &&
+          !candidates &&
+          paste === undefined &&
+          (preview ? (
+            <>
+              <p>
+                {source
+                  ? `From LRCLIB · ${source.title} · ${source.artist}`
+                  : "Synced lyrics preview"}
+              </p>
+              {hasSynced && <p>Saving replaces the synced lyrics displayed for this song.</p>}
+              <TimedLyrics lines={preview.lines} />
+              <div style={{ display: "flex", gap: "8px" }}>
+                <button
+                  type="button"
+                  style={button}
+                  disabled={!canEdit}
+                  onClick={() => void run("save-synced")}
+                >
+                  {busy === "save-synced"
+                    ? "Saving lyrics…"
+                    : hasSynced
+                      ? "Replace Synced Lyrics"
+                      : "Save Synced Lyrics"}
+                </button>
+                <button
+                  type="button"
+                  style={button}
+                  disabled={!!busy}
+                  onClick={() => {
+                    endEdit();
+                    if (failure?.status !== "changed") setFailure(undefined);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </>
+          ) : synced?.length ? (
+            <TimedLyrics lines={synced} playback={playback} />
+          ) : state || !isMp3 ? (
+            <p>
+              {hasSynced
+                ? "This file’s synced lyrics format isn’t supported."
+                : "No synced lyrics available for this song."}
+            </p>
+          ) : null)}
+        {mode === "normal" &&
+          !candidates &&
+          (draft === undefined ? (
+            <p
+              style={{
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                lineHeight: 1.8,
+                color: colors.textSecondary,
+                userSelect: "text",
+              }}
+            >
+              {isMp3 && !state ? "" : lyrics || "No lyrics available for this song."}
+            </p>
+          ) : (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run("save");
+              }}
+            >
+              {source && (
+                <p>
+                  From LRCLIB · {source.title} · {source.artist}
+                  {lyrics && ". Saving replaces the lyrics on this file."}
+                </p>
+              )}
+              <label style={{ display: "block", margin: "16px 0 8px" }}>
+                Lyrics text
+                <textarea
+                  ref={editor}
+                  rows={10}
+                  value={draft}
+                  dir="auto"
+                  onChange={(event) => setDraft(event.target.value)}
+                  readOnly={busy === "save"}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    boxSizing: "border-box",
+                    padding: "10px",
+                    resize: "vertical",
+                    background: colors.bgControl,
+                    color: colors.textPrimary,
+                    border: `1px solid ${colors.border}`,
+                    font: "inherit",
+                    marginTop: "8px",
+                  }}
+                />
+              </label>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <button type="submit" style={button} disabled={!canEdit || !draft.trim()}>
+                  {busy === "save" ? "Saving lyrics…" : "Save Lyrics"}
+                </button>
+                <button
+                  type="button"
+                  style={button}
+                  disabled={!!busy}
+                  onClick={() => {
+                    endEdit();
+                    if (failure?.status !== "changed") setFailure(undefined);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ))}
       </div>
     </div>
   );

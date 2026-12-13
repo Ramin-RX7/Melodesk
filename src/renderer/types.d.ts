@@ -138,7 +138,8 @@ export interface LyricsCandidate {
   artist: string;
   album: string;
   duration: number;
-  text: string;
+  text?: string;
+  syncedLyrics?: import("../utils/syncedLyrics").TimedLyric[];
 }
 
 export type LyricsCooldown = { status: "cooldown"; reason: "rate-limit" | "busy"; retryAt: number };
@@ -151,6 +152,7 @@ export type LyricsFailure =
         | "unsupported-tag"
         | "changed"
         | "invalid-text"
+        | "invalid-lrc"
         | "read-failed"
         | "write-failed"
         | "no-match"
@@ -160,11 +162,23 @@ export type LyricsFailure =
     };
 
 export type LyricsState =
-  { status: "ready"; revision: string; lyrics: string; cooldown?: LyricsCooldown } | LyricsFailure;
+  | {
+      status: "ready";
+      revision: string;
+      lyrics: string;
+      syncedLyrics?: import("../utils/syncedLyrics").TimedLyric[];
+      hasSyncedLyrics?: boolean;
+      cooldown?: LyricsCooldown;
+    }
+  | LyricsFailure;
 
-export type LyricsSaveResult = { status: "saved"; track: FileItem } | LyricsFailure;
+export type LyricsSaveResult = { status: "saved"; track: FileItem; synced?: true } | LyricsFailure;
 export type LyricsFetchResult =
   LyricsSaveResult | { status: "review"; candidates: LyricsCandidate[] };
+export type LrcImportResult =
+  | { status: "preview"; lines: import("../utils/syncedLyrics").TimedLyric[] }
+  | { status: "cancelled" }
+  | { status: "invalid-lrc" | "read-failed" };
 
 /** A question for the user, shown in the app's own dialog (main process or renderer). */
 export interface ConfirmOptions {
@@ -314,6 +328,13 @@ declare global {
       getLyricsState: (filePath: string) => Promise<LyricsState>;
       fetchLyrics: (filePath: string, revision: string) => Promise<LyricsFetchResult>;
       saveLyrics: (filePath: string, revision: string, text: string) => Promise<LyricsSaveResult>;
+      importLrc: () => Promise<LrcImportResult>;
+      saveSyncedLyrics: (
+        filePath: string,
+        revision: string,
+        lines: import("../utils/syncedLyrics").TimedLyric[],
+        plain?: string,
+      ) => Promise<LyricsSaveResult>;
       getArtistInfo: (name: string) => Promise<ArtistInfo | null>;
       /** Custom pictures of all artists that have one, by artist name. */
       getArtistPictures: () => Promise<Record<string, string>>;

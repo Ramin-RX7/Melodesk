@@ -11,6 +11,7 @@ import {
 } from "react-icons/io5";
 import { colors } from "../theme/colors";
 import { LyricsDialog } from "./LyricsDialog";
+import type { LyricsPlayback } from "./TimedLyrics";
 import { UNKNOWN_ARTIST } from "../../utils/metadata";
 
 interface SongDetailsViewProps {
@@ -22,6 +23,7 @@ interface SongDetailsViewProps {
   onEditCoverArt?: () => void;
   openLyrics?: boolean;
   onLyricsConsumed?: () => void;
+  lyricsPlayback?: LyricsPlayback;
   notify: (notification: AppNotification) => void;
 }
 
@@ -34,6 +36,7 @@ export function SongDetailsView({
   onEditCoverArt,
   openLyrics,
   onLyricsConsumed,
+  lyricsPlayback,
   notify,
 }: SongDetailsViewProps) {
   const mp3Only = () =>
@@ -857,6 +860,7 @@ export function SongDetailsView({
           track={currentTrack}
           onClose={() => setLyricsPath(undefined)}
           onTrackUpdated={onTrackUpdated}
+          playback={lyricsPlayback}
         />
       )}
     </div>

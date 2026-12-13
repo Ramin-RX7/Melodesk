@@ -576,7 +576,8 @@ src/
 │       ├── ArtistPictureDialog.tsx  # Previews, replaces and resets artist photos
 │       ├── ArtworkDialog.tsx        # Shared modal shell for artwork editors
 │       ├── PlaylistNameDialog.tsx   # Shared name form for creating a playlist or saving the queue
-│       ├── LyricsDialog.tsx         # Embedded lyrics viewer, LRCLIB matches and MP3 lyrics editor
+│       ├── LyricsDialog.tsx         # Normal and synced lyrics, LRC import, LRCLIB and plain lyrics editing
+│       ├── TimedLyrics.tsx          # Timed lines, playback highlighting and click-to-seek
 │       └── SettingsView.tsx         # Settings page — sections: Appearance, Playback, Equalizer, Startup, Home,
 │                                    #   Library & Browsing, Keyboard Shortcuts, Library Folders
 │
@@ -592,7 +593,7 @@ src/
     │   ├── coverArtHandlers.ts      # get-cover-art-targets, pick-cover-art-image, save-cover-art,
     │   │                            #   get-album-covers, reset-album-cover, broadcasts artwork-changed
     │   ├── metadataHandlers.ts      # get-metadata (incl. hash), write-metadata (node-id3; library MP3s only)
-    │   ├── lyricsHandlers.ts        # get-lyrics-state, fetch-lyrics, save-lyrics (library MP3s only)
+    │   ├── lyricsHandlers.ts        # get-lyrics-state, fetch-lyrics, save-lyrics, import-lrc, save-synced-lyrics
     │   ├── playlistHandlers.ts      # get-playlists, get-playlist, create-playlist, save-queue-as-playlist,
     │   │                            #   import-playlist, export-playlist, undo-playlist-removal,
     │   │                            #   update-playlist, delete-playlist,
@@ -768,7 +769,8 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - `write-metadata` uses node-id3, so tag writing works for **MP3 only**; other formats fail and return `false`. `SongDetailsView` disables editing for non-MP3 files.
 - Keep path handling cross-platform: use `path.join`, and normalize separators before hashing or comparing paths (see §5).
 - Errors: main-process code logs with `console.error` and returns a safe fallback (`null`, `[]`, `false`). It doesn't throw across IPC.
-- Backlog ideas live in `.todo` (synced lyrics, cover-art writing, picture-in-picture).
+- **Synced lyrics** use millisecond-based ID3 `SYLT`, alongside normal lyrics in `USLT`. `src/utils/syncedLyrics.ts` parses LRC and validates timed lines. LRC is an import format. The main process embeds synced lyrics in library MP3s, and the Lyrics dialog reads timings on demand.
+- Backlog ideas live in `.todo`.
 
 ---
 

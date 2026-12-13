@@ -69,6 +69,121 @@ const fetchLyrics = async () =>
 const saveLyrics = async (text: string) =>
   electron.invoke<LyricsSaveResult>("save-lyrics", file, (await state()).revision, text);
 
+const lrc = "[ti:Test Track]\r\n[offset:+250]\n[00:02.50][00:04.25]متن فارسی 🎵\n[00:06.0]第二節";
+const timed = [
+  { atMs: 2250, text: "متن فارسی 🎵" },
+  { atMs: 4000, text: "متن فارسی 🎵" },
+  { atMs: 5750, text: "第二節" },
+];
+
+it("imports LRC as a preview, embeds timed lyrics and preserves other tags during later edits", async () => {
+  electron.openWindow();
+  const { registerMetadataHandlers } = await import("../../../src/main/ipc/metadataHandlers");
+  registerMetadataHandlers();
+  await saveLyrics(lyrics);
+  const original = await fs.readFile(file);
+  const localLrc = await profilePath("preview.lrc");
+  await fs.writeFile(localLrc, `\uFEFF${lrc}`);
+  electron.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [localLrc] });
+  expect(await electron.invoke("import-lrc")).toEqual({ status: "preview", lines: timed });
+  expect(await fs.readFile(file)).toEqual(original);
+
+  const { revision } = await state();
+  expect(await electron.invoke("save-synced-lyrics", file, revision, timed)).toMatchObject({
+    status: "saved",
+    synced: true,
+  });
+  expect(await state()).toMatchObject({ lyrics, syncedLyrics: timed });
+  expect(await electron.invoke("save-synced-lyrics", file, revision, timed)).toEqual({
+    status: "changed",
+  });
+  expect(await saveLyrics("Updated plain lyrics")).toMatchObject({ status: "saved" });
+  expect(
+    await electron.invoke("write-metadata", file, { title: "Edited Title", year: "2025" }),
+  ).toBe(true);
+  expect(await state()).toMatchObject({ lyrics: "Updated plain lyrics", syncedLyrics: timed });
+  const saved = await fs.readFile(file);
+  expect(saved.subarray(-audio.length)).toEqual(audio);
+  expect(NodeID3.read(saved)).toMatchObject({ ...tags, title: "Edited Title", year: "2025" });
+  const { replaceMp3Cover } = await import("../../../src/main/services/mp3Cover");
+  expect(
+    await replaceMp3Cover(file, (await state()).revision, {
+      mime: "image/png",
+      bytes: solidPng([7, 8, 9]),
+    }),
+  ).toMatchObject({ status: "saved" });
+  expect(await state()).toMatchObject({ lyrics: "Updated plain lyrics", syncedLyrics: timed });
+});
+
+it("keeps an existing foreign-language SYLT frame while replacing MeloDesk's frame", async () => {
+  const foreign = NodeID3.create({
+    synchronisedLyrics: [
+      {
+        language: "fra",
+        timeStampFormat: 2,
+        contentType: 1,
+        shortText: "French",
+        synchronisedText: [{ text: "Bonjour", timeStamp: 1500 }],
+      },
+    ],
+  });
+  await fs.writeFile(file, Buffer.concat([foreign, audio]));
+  expect((await state()).syncedLyrics).toEqual([{ atMs: 1500, text: "Bonjour" }]);
+  expect(
+    await electron.invoke("save-synced-lyrics", file, (await state()).revision, timed),
+  ).toMatchObject({ status: "saved" });
+  const replacement = [{ atMs: 7000, text: "Replacement" }];
+  expect(
+    await electron.invoke("save-synced-lyrics", file, (await state()).revision, replacement),
+  ).toMatchObject({ status: "saved" });
+  expect((await state()).syncedLyrics).toEqual(replacement);
+  const stored = await fs.readFile(file);
+  expect(stored.subarray(10, foreign.length)).toEqual(foreign.subarray(10));
+  expect(stored.toString("latin1").match(/SYLT/g)).toHaveLength(2);
+});
+
+it("fetches timed lyrics with missing plain text, or saves both when available", async () => {
+  electron.net.fetch.mockResolvedValueOnce(
+    Response.json({ ...record, plainLyrics: null, syncedLyrics: lrc }),
+  );
+  expect(await fetchLyrics()).toMatchObject({ status: "saved", synced: true });
+  expect(await state()).toMatchObject({ lyrics: "", syncedLyrics: timed });
+
+  // An existing timed tag requires review before replacing it.
+  electron.net.fetch.mockResolvedValueOnce(Response.json({ ...record, syncedLyrics: lrc }));
+  expect(await fetchLyrics()).toMatchObject({
+    status: "review",
+    candidates: [{ text: lyrics, syncedLyrics: timed }],
+  });
+  expect((await state()).lyrics).toBe("");
+  await fs.writeFile(file, Buffer.concat([NodeID3.create(tags), audio]));
+  electron.net.fetch.mockResolvedValueOnce(Response.json({ ...record, syncedLyrics: lrc }));
+  expect(await fetchLyrics()).toMatchObject({ status: "saved", synced: true });
+  expect(await state()).toMatchObject({ lyrics, syncedLyrics: timed });
+});
+
+it("keeps an existing plain tag when automatically adding timed lyrics", async () => {
+  await saveLyrics("My text");
+  electron.net.fetch.mockResolvedValueOnce(Response.json({ ...record, syncedLyrics: lrc }));
+  expect(await fetchLyrics()).toMatchObject({ status: "saved", synced: true });
+  expect(await state()).toMatchObject({ lyrics: "My text", syncedLyrics: timed });
+});
+
+it("rejects malformed or untimed LRC and unvalidated timestamps without writing", async () => {
+  electron.openWindow();
+  const original = await fs.readFile(file);
+  const localLrc = await profilePath("invalid.lrc");
+  await fs.writeFile(localLrc, "[00:60.00]Not valid\nNo timestamps here");
+  electron.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [localLrc] });
+  expect(await electron.invoke("import-lrc")).toEqual({ status: "invalid-lrc" });
+  expect(
+    await electron.invoke("save-synced-lyrics", file, (await state()).revision, [
+      { atMs: -1, text: "A line" },
+    ]),
+  ).toEqual({ status: "invalid-lrc" });
+  expect(await fs.readFile(file)).toEqual(original);
+});
+
 it("saves a strong match, reads it back and offers review for an existing tag", async () => {
   const original = await fs.readFile(file);
   electron.net.fetch.mockImplementation(async () => Response.json(record));

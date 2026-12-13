@@ -3,7 +3,9 @@ import { constants, type BigIntStats } from "fs";
 import fs from "fs/promises";
 import path from "path";
 import { importEsm } from "./esmImport";
-import { readSongMetadata } from "./metadataService";
+import { readLyricsMetadata, readSongMetadata, SYNCED_LYRICS_DESCRIPTOR } from "./metadataService";
+import type { TagEdits } from "../../renderer/types";
+import type { TimedLyric } from "../../utils/syncedLyrics";
 
 type Id3 = {
   default: {
@@ -167,7 +169,10 @@ export async function replaceMp3Tag(
   filePath: string,
   revision: string,
   rewrite: (original: Buffer) => Buffer,
-  verify: (metadata: Awaited<ReturnType<typeof readSongMetadata>>) => boolean,
+  verify: (
+    metadata: Awaited<ReturnType<typeof readSongMetadata>>,
+    staged: string,
+  ) => boolean | Promise<boolean>,
 ) {
   const staged = path.join(path.dirname(filePath), `.melodesk-${randomUUID()}.tmp`);
   let created = false;
@@ -186,7 +191,7 @@ export async function replaceMp3Tag(
       await handle.close();
     }
     const metadata = await readSongMetadata(staged);
-    if (!verify(metadata)) return { status: "unsupported-tag" } as const;
+    if (!(await verify(metadata, staged))) return { status: "unsupported-tag" } as const;
     if (revision !== fileRevision(await fs.lstat(filePath, { bigint: true }))) {
       return { status: "changed" } as const;
     }
@@ -214,5 +219,91 @@ export async function replaceMp3Lyrics(filePath: string, revision: string, text:
     revision,
     (original) => withMp3Lyrics(original, tag),
     (metadata) => metadata.lyrics === text,
+  );
+}
+
+const syncedHeader = Buffer.concat([
+  Buffer.from([1, 0x75, 0x6e, 0x64, 2, 1]), // UTF-16, undetermined language, milliseconds, lyrics
+  Buffer.from(`\ufeff${SYNCED_LYRICS_DESCRIPTOR}\0`, "utf16le"),
+]);
+
+export async function replaceMp3SyncedLyrics(
+  filePath: string,
+  revision: string,
+  lines: TimedLyric[],
+  plain?: string,
+) {
+  const entries = lines.flatMap(({ atMs, text }) => {
+    const timestamp = Buffer.alloc(4);
+    timestamp.writeUInt32BE(atMs);
+    return [Buffer.from(`\ufeff\n${text}\0`, "utf16le"), timestamp];
+  });
+  const payload = Buffer.concat([syncedHeader, ...entries]);
+  let plainTag: Buffer | undefined;
+  if (plain !== undefined) {
+    id3 ??= await importEsm<Id3>("node-id3");
+    plainTag = id3.default.create({ unsynchronisedLyrics: { language: "und", text: plain } });
+  }
+  return replaceMp3Tag(
+    filePath,
+    revision,
+    (original) => {
+      const withSync = withMp3Frame(
+        original,
+        (version) => {
+          if (version === 2) throw new UnsupportedTag();
+          return "SYLT";
+        },
+        (existing) =>
+          !existing || existing.subarray(0, syncedHeader.length).equals(syncedHeader)
+            ? payload
+            : undefined,
+      );
+      return plainTag ? withMp3Lyrics(withSync, plainTag) : withSync;
+    },
+    async (metadata, staged) => {
+      const { syncedLyrics } = await readLyricsMetadata(staged);
+      return (
+        (plain === undefined || metadata.lyrics === plain) &&
+        syncedLyrics?.length === lines.length &&
+        lines.every(
+          ({ atMs, text }, index) =>
+            syncedLyrics[index].atMs === atMs && syncedLyrics[index].text === text,
+        )
+      );
+    },
+  );
+}
+
+// Edit only the fields exposed by Song Details so the MP3's timed frames are copied verbatim.
+export function replaceMp3Details(filePath: string, revision: string, tags: TagEdits) {
+  const frames = {
+    title: "TIT2",
+    artist: "TPE1",
+    album: "TALB",
+    genre: "TCON",
+    year: "TYER",
+  } as const;
+  return replaceMp3Tag(
+    filePath,
+    revision,
+    (original) => {
+      let updated = original;
+      for (const field of Object.keys(frames) as (keyof TagEdits)[]) {
+        const value = tags[field];
+        if (typeof value !== "string" || value.includes("\0")) continue;
+        const payload = Buffer.concat([Buffer.from([1]), Buffer.from(`\ufeff${value}`, "utf16le")]);
+        updated = withMp3Frame(
+          updated,
+          (version) => {
+            if (version === 2) throw new UnsupportedTag();
+            return field === "year" && version === 4 ? "TDRC" : frames[field];
+          },
+          () => payload,
+        );
+      }
+      return updated;
+    },
+    () => true,
   );
 }
