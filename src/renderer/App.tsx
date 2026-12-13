@@ -4,6 +4,7 @@ import { HomeDetailKey, HomeView } from "./components/HomeView/HomeView";
 import { PlaylistView } from "./components/PlaylistView";
 import { PlaylistNameDialog } from "./components/PlaylistNameDialog";
 import { CoverArtDialog } from "./components/CoverArtDialog";
+import { BulkTagDialog } from "./components/BulkTagDialog";
 import type { SongSelection } from "../hooks/useSongSelection";
 import { SettingsView } from "./components/SettingsView";
 import { SongDetailsView } from "./components/SongDetailsView";
@@ -81,6 +82,7 @@ export default function App() {
   // never changes what is playing.
   const [detailsTrack, setDetailsTrack] = useState<FileItem | null>(null);
   const [coverScope, setCoverScope] = useState<CoverArtScope>();
+  const [bulkTagTracks, setBulkTagTracks] = useState<FileItem[]>();
   const [openLyricsOnDetails, setOpenLyricsOnDetails] = useState(false);
   const [isMini, setIsMini] = useState(false);
   const { toasts, showToast, dismissToast } = useToasts();
@@ -657,6 +659,9 @@ export default function App() {
       case "create-playlist":
         setQueuePlaylistDraft({ paths, unavailablePaths: new Set(), selection });
         return;
+      case "edit-tags":
+        setBulkTagTracks([...new Map(tracks.map((track) => [track.path, track])).values()]);
+        return;
       case "add-playlist":
         notifySkipped();
         if (!libraryPaths.length) return;
@@ -1080,6 +1085,9 @@ export default function App() {
           onCancel={() => setQueuePlaylistDraft(undefined)}
           onSave={saveQueuePlaylist}
         />
+      )}
+      {bulkTagTracks && (
+        <BulkTagDialog tracks={bulkTagTracks} onClose={() => setBulkTagTracks(undefined)} />
       )}
       {coverScope && (
         <CoverArtDialog

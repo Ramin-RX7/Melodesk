@@ -52,10 +52,12 @@ function writeSyncsafe(bytes: Buffer, offset: number, value: number) {
 export function withMp3Frame(
   original: Buffer,
   frameIdFor: (version: number) => string,
-  replace: (payload: Buffer | undefined, version: number) => Buffer | undefined,
+  replace: (payload: Buffer | undefined, version: number) => Buffer | null | undefined,
+  allMatches = false,
 ): Buffer {
   if (original.toString("latin1", 0, 3) !== "ID3") {
     const bytes = replace(undefined, 3);
+    if (bytes === null) return original;
     if (!bytes) throw new UnsupportedTag();
     const frame = encodeFrame(frameIdFor(3), 3, bytes);
     const header = Buffer.from([73, 68, 51, 3, 0, 0, 0, 0, 0, 0]);
@@ -92,22 +94,23 @@ export function withMp3Frame(
         : original.readUIntBE(cursor + idLength, version === 2 ? 3 : 4);
     const next = cursor + frameHeaderSize + size;
     if (!size || next > end) throw new UnsupportedTag();
-    let updated: Buffer | undefined;
-    if (!replaced && frameId === targetId) {
+    let updated: Buffer | null | undefined;
+    if ((!replaced || allMatches) && frameId === targetId) {
       if (version !== 2 && original.readUInt16BE(cursor + 8) !== 0) throw new UnsupportedTag();
       updated = replace(original.subarray(cursor + frameHeaderSize, next), version);
     }
-    if (updated) replaced = true;
-    frames.push(
-      updated ? encodeFrame(targetId, version, updated) : original.subarray(cursor, next),
-    );
+    if (updated !== undefined) replaced = true;
+    if (updated !== null)
+      frames.push(
+        updated ? encodeFrame(targetId, version, updated) : original.subarray(cursor, next),
+      );
     cursor = next;
   }
   if (!original.subarray(cursor, end).every((byte) => byte === 0)) throw new UnsupportedTag();
   if (!replaced) {
     const bytes = replace(undefined, version);
-    if (!bytes) throw new UnsupportedTag();
-    frames.push(encodeFrame(targetId, version, bytes));
+    if (bytes === undefined) throw new UnsupportedTag();
+    if (bytes) frames.push(encodeFrame(targetId, version, bytes));
   }
 
   const frameBytes = frames.reduce((total, frame) => total + frame.length, 0);

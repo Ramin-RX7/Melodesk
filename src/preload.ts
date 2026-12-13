@@ -65,6 +65,8 @@ const api: Api = {
   setFavorites: (paths, favorited) => ipcRenderer.invoke("set-favorites", paths, favorited),
   onFavoritesChanged: subscribe("favorites-changed"),
   writeMetadata: (filePath, tags) => ipcRenderer.invoke("write-metadata", filePath, tags),
+  getBulkTagTracks: (paths) => ipcRenderer.invoke("get-bulk-tag-tracks", paths),
+  saveBulkTags: (targets, edits) => ipcRenderer.invoke("save-bulk-tags", targets, edits),
   getLyricsState: (filePath) => ipcRenderer.invoke("get-lyrics-state", filePath),
   fetchLyrics: (filePath, revision) => ipcRenderer.invoke("fetch-lyrics", filePath, revision),
   saveLyrics: (filePath, revision, text) =>

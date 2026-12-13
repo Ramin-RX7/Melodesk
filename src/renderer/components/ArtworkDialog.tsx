@@ -48,7 +48,7 @@ export function ArtworkDialog({
           }
           if (event.key === "Tab") {
             const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-              "button:not(:disabled), input:not(:disabled)",
+              "button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex='0']",
             );
             const first = controls[0];
             const last = controls[controls.length - 1];

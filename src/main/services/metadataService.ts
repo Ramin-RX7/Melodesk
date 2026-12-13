@@ -176,6 +176,7 @@ export const extractMetadata = (
   return {
     title: metadata.common.title,
     artist: metadata.common.artist,
+    albumArtist: metadata.common.albumartist,
     artists: getArtists(metadata),
     album: metadata.common.album,
     genre: metadata.common.genre,
@@ -226,6 +227,29 @@ export const readSongMetadata = async (filePath: string) => {
   const artPath = picture ? saveArt(Buffer.from(picture.data), picture.format) : undefined;
   return extractMetadata(parsed, filePath, artPath);
 };
+
+export async function readMp3Tags(filePath: string) {
+  musicMetadata ??= await importEsm<MusicMetadata>("music-metadata");
+  const { common, format } = await musicMetadata.parseFile(filePath, { skipCovers: true });
+  if (format.container !== "MPEG" || !format.codec?.endsWith("Layer 3")) return;
+  const year = common.year || Number.parseInt(common.date?.slice(0, 4) ?? "", 10);
+  return {
+    artist:
+      common.artists && common.artists.length > 1
+        ? common.artists
+            .map((artist) => artist.trim())
+            .filter(Boolean)
+            .join("/")
+        : common.artist?.trim(),
+    albumArtist: common.albumartist?.trim(),
+    album: common.album?.trim(),
+    genre: common.genre
+      ?.map((genre) => genre.trim())
+      .filter(Boolean)
+      .join(", "),
+    year: year ? String(year) : undefined,
+  };
+}
 
 export async function readAudioAnalysisInfo(filePath: string) {
   musicMetadata ??= await importEsm<MusicMetadata>("music-metadata");

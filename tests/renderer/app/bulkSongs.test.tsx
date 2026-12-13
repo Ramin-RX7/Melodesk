@@ -134,6 +134,29 @@ it("supports keyboard selection with the mouse entry turned off", async () => {
   expect(document.querySelectorAll("[data-song-selected]")).toHaveLength(0);
 });
 
+it("previews bulk tag edits and submits only the included files that will change", async () => {
+  const { api, user } = await start();
+  api.getBulkTagTracks.mockResolvedValue([
+    { path: first.path, status: "ready", revision: "a", values: { album: "Original" } },
+    { path: second.path, status: "ready", revision: "b", values: {} },
+    { path: third.path, status: "unsupported" },
+  ]);
+  api.saveBulkTags.mockResolvedValue([{ path: second.path, status: "saved" }]);
+  await selectAndApply(api, { type: "edit-tags" }, [0, 1, 2, 3]);
+  const editor = within(await screen.findByRole("dialog", { name: "Edit Tags" }));
+  await user.selectOptions(await editor.findByRole("combobox", { name: "Album action" }), "clear");
+  await user.selectOptions(editor.getByRole("combobox", { name: "Album Artist action" }), "fill");
+  await user.type(editor.getByRole("textbox", { name: "New album artist" }), "Various Artists");
+  expect(api.getBulkTagTracks).toHaveBeenCalledWith([first.path, second.path, third.path]);
+  expect(api.saveBulkTags).not.toHaveBeenCalled();
+  await user.click(await editor.findByRole("checkbox", { name: "Include First song" }));
+  await user.click(editor.getByRole("button", { name: "Apply changes" }));
+  expect(api.saveBulkTags).toHaveBeenCalledExactlyOnceWith([{ path: second.path, revision: "b" }], {
+    album: { mode: "clear" },
+    albumArtist: { mode: "fill", value: "Various Artists" },
+  });
+});
+
 it.each([true, false])("updates bulk favorites atomically (%s)", async (favorited) => {
   const { api } = await start();
   api.setFavorites.mockResolvedValueOnce(true);

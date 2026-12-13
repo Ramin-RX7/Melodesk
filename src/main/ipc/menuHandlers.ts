@@ -38,6 +38,8 @@ export function registerMenuHandlers() {
           item("Create Playlist from Selection", { type: "create-playlist" }),
           item("Add to Favorites", { type: "favorites", favorited: true }),
           item("Remove from Favorites", { type: "favorites", favorited: false }),
+          { type: "separator" },
+          item("Edit Tags…", { type: "edit-tags" }),
         ];
         if (options.queue === true || options.playlist === true)
           template.push({ type: "separator" });

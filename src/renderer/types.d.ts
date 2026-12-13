@@ -95,6 +95,7 @@ export interface FileItem {
   metadata?: {
     title?: string;
     artist?: string;
+    albumArtist?: string;
     artists?: string[];
     album?: string;
     genre?: string[];
@@ -251,6 +252,7 @@ export type BulkSongAction =
         | "play-next"
         | "append-queue"
         | "create-playlist"
+        | "edit-tags"
         | "remove-queue"
         | "move-queue-next"
         | "move-queue-end"
@@ -337,6 +339,11 @@ declare global {
       setFavorites: (paths: string[], favorited: boolean) => Promise<boolean>;
       onFavoritesChanged: (callback: (ids: string[]) => void) => () => void;
       writeMetadata: (filePath: string, tags: TagEdits) => Promise<boolean>;
+      getBulkTagTracks: (paths: string[]) => Promise<import("../types/bulkTags").BulkTagTrack[]>;
+      saveBulkTags: (
+        targets: import("../types/bulkTags").BulkTagTarget[],
+        edits: import("../types/bulkTags").BulkTagEdits,
+      ) => Promise<import("../types/bulkTags").BulkTagResult[] | null>;
       getLyricsState: (filePath: string) => Promise<LyricsState>;
       fetchLyrics: (filePath: string, revision: string) => Promise<LyricsFetchResult>;
       saveLyrics: (filePath: string, revision: string, text: string) => Promise<LyricsSaveResult>;

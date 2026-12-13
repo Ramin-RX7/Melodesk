@@ -353,6 +353,7 @@ The window only shows MeloDesk's own pages, but songs and covers come from the u
 - **No navigation, popups, webviews or permissions** (`security.ts`: `will-navigate`, `setWindowOpenHandler`, `setPermissionRequestHandler`).
 - **`open-external-url` opens `http(s)` links only**; other schemes can start programs.
 - **`write-metadata` writes only to MP3 files in the library cache.**
+- **Bulk tag IPC** resolves cached MP3s under configured library roots and checks each file revision again before writing.
 - **Lyrics IPC** checks that the MP3 is in the library cache and still resolves under a configured library root. Only the main process contacts LRCLIB, on demand, using song tags for matching.
 - **Ids and paths from the page are never trusted as file names:** playlist ids must match `[\w-]+` (`isPlaylistId` in `playlistHandlers.ts`), and `get-directory-tree` only lists folders inside the library folders. Any new handler that turns page input into a file path needs the same kind of check, and a test with `../` input.
 
@@ -574,8 +575,10 @@ src/
 │       ├── PlaylistView.tsx         # Playlist page — create, view, edit, add/remove songs, drag-reorder, sort
 │       ├── SongDetailsView.tsx      # Full-screen detail — metadata, editable tags (MP3), album art, lyrics, add-to-playlist
 │       ├── CoverArtDialog.tsx       # Song and album cover preview, per-track selection and save results
+│       ├── BulkTagDialog.tsx        # Selected-song tag edits, per-file change preview and save results
+│       ├── BulkTagDialog.module.css
 │       ├── ArtistPictureDialog.tsx  # Previews, replaces and resets artist photos
-│       ├── ArtworkDialog.tsx        # Shared modal shell for artwork editors
+│       ├── ArtworkDialog.tsx        # Shared modal shell for artwork and bulk tag editors
 │       ├── PlaylistNameDialog.tsx   # Shared name form for creating a playlist or saving the queue
 │       ├── LyricsDialog.tsx         # Normal and synced lyrics, LRC import, LRCLIB and plain lyrics editing
 │       ├── TimedLyrics.tsx          # Timed lines, playback highlighting and click-to-seek
@@ -593,7 +596,7 @@ src/
     │   ├── configHandlers.ts        # get-config, update-config (re-inits watcher when libraryPaths change)
     │   ├── coverArtHandlers.ts      # get-cover-art-targets, pick-cover-art-image, save-cover-art,
     │   │                            #   get-album-covers, reset-album-cover, broadcasts artwork-changed
-    │   ├── metadataHandlers.ts      # get-metadata (incl. hash), write-metadata (node-id3; library MP3s only)
+    │   ├── metadataHandlers.ts      # get-metadata (incl. hash), write-metadata, get-bulk-tag-tracks, save-bulk-tags
     │   ├── lyricsHandlers.ts        # get-lyrics-state, fetch-lyrics, save-lyrics, import-lrc, save-synced-lyrics
     │   ├── playlistHandlers.ts      # get-playlists, get-playlist, create-playlist, save-queue-as-playlist,
     │   │                            #   import-playlist, export-playlist, undo-playlist-removal,
@@ -625,6 +628,7 @@ src/
         ├── jsonStore.ts             # readJson/writeJson: atomic writes, .bak backups, .corrupt + restore
         ├── cacheService.ts          # userData/library_cache.json — location-keyed FileItem map, kept in memory
         ├── metadataService.ts       # Tag extraction helpers (artists splitting, extractMetadata); saves album art
+        ├── bulkTags.ts              # Revision-checked bulk MP3 edits and one post-batch library update
         ├── lyricsProvider.ts        # LRCLIB lookup, match confidence and shared cooldown
         ├── mp3Lyrics.ts             # Preserves other frames and audio while updating ID3 lyrics
         ├── mp3Cover.ts              # Uses the staged ID3 writer to replace embedded front covers
@@ -758,6 +762,7 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - **Playlist exchange** uses `window.api.importPlaylist()` to match local M3U/M3U8 entries against the indexed library, review unavailable entries and create a custom playlist. `window.api.exportPlaylist(name, paths, mode)` writes a UTF-8 M3U8 snapshot using relative or absolute paths. The main process owns the native file dialogs and preserves song order and repeats. Built-in playlist names are shared in `src/types/playlist.ts`.
 - **Favorites** is a built-in playlist whose membership changes through `window.api.setFavorite(path, favorited)`. Its dedicated playback bar and song menu actions share membership via `favorites-changed`. The usual playlist pickers list user playlists.
 - **Bulk song actions** use `hooks/useSongSelection.ts` to select within each displayed list. The `showSongSelectMenu` setting controls the mouse-only entry point. `show-bulk-song-menu` returns the chosen action. `set-favorites` saves one membership update, and `remove-playlist-entries` validates the saved order before removing selected occurrences.
+- **Bulk tag editing** previews each selected file once. `types/bulkTags.ts` defines the IPC data and `utils/bulkTags.ts` calculates per-file replacements, fills and clears for both preview and save. Writes share the MP3 tag lock with lyrics and artwork and preserve unrelated frames.
 - **Artwork editing:** checked MP3s get embedded front covers and refresh through a library scan. Album display overrides and custom artist pictures have their own settings and stay referenced during art cache cleanup. After a successful display cover update or reset, broadcast `artwork-changed`.
 - **Playback transitions:** `gaplessPlayback`, `crossfadeSeconds` and `pauseFadeMs` are normalized by `utils/playbackSettings.ts`. Zero disables either duration setting. Gapless and Crossfade are exclusive. `utils/gaplessAudio.ts` verifies sample lengths for PCM WAV, FLAC and tagged MP3 before scheduling a gapless boundary.
 - **Normalize Volume:** `normalizeVolume` is off by default. `utils/replayGain.ts` reads track gain and peak tags and calculates a clipping-limited gain. For untagged songs, `useTrackVolumeAnalysis.ts` schedules a Chromium decode and sends PCM to `volumeAnalysis.worker.ts` for the 48 kHz BS.1770 meter in `trackLoudness.ts`. Manual plays can wait up to ten seconds. Automatic transitions use available measurements without waiting. `prepare-volume-analysis` and `store-volume-analysis` validate local files and revisions. Playback uses independent normalization gains for media streams and decoded tracks.

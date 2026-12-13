@@ -133,6 +133,8 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     removePlaylistEntries: async () => false,
     onFavoritesChanged: subscribe(listeners.favoritesChanged),
     writeMetadata: async () => true,
+    getBulkTagTracks: async () => [],
+    saveBulkTags: async () => [],
     getLyricsState: async () => ({ status: "unsupported" }),
     fetchLyrics: async () => ({ status: "no-match" }),
     saveLyrics: async () => ({ status: "write-failed" }),

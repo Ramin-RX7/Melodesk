@@ -10,11 +10,16 @@ import { readLyricsMetadata, readSongMetadata } from "../services/metadataServic
 import { getCache } from "../services/cacheService";
 import { hashPath } from "../services/hashUtil";
 import { fileRevision, replaceMp3Details, serializeTagWrite } from "../services/mp3Lyrics";
+import { getBulkTagTracks, saveBulkTags } from "../services/bulkTags";
 
 // A library song keeps its id after being moved, so it's taken from the cache when known.
 const songId = (filePath: string) => getCache()[hashPath(filePath)]?.hash ?? hashPath(filePath);
 
 export function registerMetadataHandlers() {
+  ipcMain.handle("get-bulk-tag-tracks", (_event, paths: unknown) => getBulkTagTracks(paths));
+  ipcMain.handle("save-bulk-tags", (_event, targets: unknown, edits: unknown) =>
+    saveBulkTags(targets, edits),
+  );
   ipcMain.handle("get-metadata", async (_event, filePath: string) => {
     const isMedia = isMediaFile(filePath);
     if (!isMedia) return null;

@@ -1,0 +1,82 @@
+.fields {
+  display: grid;
+  gap: 8px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.3fr);
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.field small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.field select,
+.field input {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bgInput);
+  color: var(--textPrimary);
+  color-scheme: inherit;
+}
+
+.summary {
+  margin: 0;
+  font-size: 13px;
+  color: var(--textSecondary);
+}
+
+.preview {
+  flex: 0 0 auto;
+  height: clamp(100px, 30vh, 300px);
+  overflow-y: auto;
+  border: 1px solid var(--borderSubtle);
+  border-radius: 8px;
+}
+
+.track {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--borderSubtle);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.trackInfo small {
+  display: block;
+}
+
+.track small,
+.field small {
+  color: var(--textSecondary);
+}
+
+.track input {
+  accent-color: var(--theme-color);
+}
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.apply {
+  background: var(--theme-color);
+  font-weight: bold;
+}
+
+.apply:disabled {
+  opacity: 0.5;
+}

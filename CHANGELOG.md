@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Edit tags for selected MP3s from the song selection menu. Preview and choose which tracks to update, then replace, fill in, or clear Artist, Album Artist, Album, Genre, and Year.
 - The Lyrics dialog shows synced lyrics when available. Import or paste LRC, or fetch timed lyrics from LRCLIB, and save them inside the MP3. Click a lyric line to seek in the loaded song.
 
 ## [0.4.0] - 2026-12-12
