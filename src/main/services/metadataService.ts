@@ -193,6 +193,14 @@ export const extractMetadata = (
     bitrate: metadata.format.bitrate,
     bpm: metadata.common.bpm,
     lyrics: lyricsOf(metadata),
+    hasSyncedLyrics: id3Frames(metadata).some(
+      ({ id, value }) =>
+        (id === "SYLT" || id === "SLT") &&
+        !!value &&
+        typeof value === "object" &&
+        "contentType" in value &&
+        value.contentType === 1,
+    ),
     replayGain: readTrackReplayGain(metadata.native),
   };
 };

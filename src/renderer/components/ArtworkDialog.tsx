@@ -7,18 +7,20 @@ export function ArtworkDialog({
   title,
   children,
   busy,
+  width = 650,
   onClose,
 }: {
   title: string;
   children: ReactNode;
   busy?: boolean;
+  width?: number;
   onClose: () => void;
 }) {
   const heading = useId();
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement;
-    dialog.current?.focus();
+    (dialog.current?.querySelector<HTMLElement>("[data-initial-focus]") ?? dialog.current)?.focus();
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
@@ -34,7 +36,7 @@ export function ArtworkDialog({
       <div
         ref={dialog}
         className={styles.dialog}
-        style={{ width: "min(650px, 100%)", overflowY: "auto" }}
+        style={{ width: `min(${width}px, 100%)`, overflowY: "auto", boxSizing: "border-box" }}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
@@ -48,10 +50,13 @@ export function ArtworkDialog({
           }
           if (event.key === "Tab") {
             const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-              "button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex='0']",
+              "button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex='0']",
             );
-            const first = controls[0];
-            const last = controls[controls.length - 1];
+            const visible = Array.from(controls).filter(
+              (control) => !control.closest("details:not([open])") || control.matches("summary"),
+            );
+            const first = visible[0];
+            const last = visible[visible.length - 1];
             if (
               event.shiftKey &&
               (document.activeElement === first || document.activeElement === dialog.current)

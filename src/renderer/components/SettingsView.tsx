@@ -448,6 +448,13 @@ export function SettingsView({ config, setConfig, themeColor, confirm }: Props) 
       </Section>
 
       <Section title="Library &amp; Browsing">
+        <ToggleRow
+          label="Automatically update smart playlists"
+          description="Refresh saved matches as the library and listening history change. Use Update now for a manual refresh."
+          value={config.autoUpdateSmartPlaylists}
+          themeColor={themeColor}
+          onChange={(autoUpdateSmartPlaylists) => save({ autoUpdateSmartPlaylists })}
+        />
         <NumberRow
           label="Minimum songs for an album"
           description="Albums with fewer songs than this are not shown as a group"

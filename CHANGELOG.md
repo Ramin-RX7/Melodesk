@@ -8,15 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Create smart playlists with nested rules, live previews, and automatic or manual refresh. Copy any saved result to a regular playlist.
 - Open Library Health from Library Folders to review missing artwork, empty tags, suspected or verified duplicate files, and unavailable playlist entries. Fix entries using the existing editors and undo playlist removals.
 - Edit tags for selected MP3s from the song selection menu. Preview and choose which tracks to update, then replace, fill in, or clear Artist, Album Artist, Album, Genre, and Year.
 - The Lyrics dialog shows synced lyrics when available. Import or paste LRC, or fetch timed lyrics from LRCLIB, and save them inside the MP3. Click a lyric line to seek in the loaded song.
+- Normalize Volume uses track ReplayGain tags and can measure songs that lack them. New measurements are cached so subsequent plays start at the adjusted level.
 
 ## [0.4.0] - 2026-12-12
 
 ### Added
 
-- Normalize Volume uses track ReplayGain tags and can measure songs that lack them. New measurements are cached so subsequent plays start at the adjusted level.
 - Artist pages show song and album totals, with sortable Songs and Albums views. The album total follows the minimum-songs setting.
 - Undo song removals from the queue or a custom playlist, clearing the queue, and removing playlist duplicates. Restored entries return to their original positions.
 - Import .m3u and .m3u8 playlists with a review of unavailable songs, and export custom and built-in playlists as .m3u8 files with relative or absolute paths.

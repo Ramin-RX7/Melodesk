@@ -1,0 +1,393 @@
+.editor {
+  --smart-tint: color-mix(in srgb, var(--theme-color) 11%, var(--bgElevated));
+  --smart-line: color-mix(in srgb, var(--theme-color) 38%, var(--borderSubtle));
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  color-scheme: inherit;
+}
+
+.identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.editor label,
+.values {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--textSecondary);
+  font-size: 13px;
+}
+
+.identity .smartToggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--textPrimary);
+  width: fit-content;
+  cursor: pointer;
+}
+
+.smartToggle svg {
+  color: var(--theme-color);
+}
+
+.editor input:not([type="checkbox"]),
+.editor select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  min-height: 36px;
+  background-color: var(--bgInput);
+  color: var(--textPrimary);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font: inherit;
+}
+
+.editor input[type="checkbox"] {
+  accent-color: var(--theme-color);
+}
+
+.editor select {
+  appearance: none;
+  padding-right: 28px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--textSecondary) 50%),
+    linear-gradient(135deg, var(--textSecondary) 50%, transparent 50%);
+  background-position:
+    calc(100% - 15px) center,
+    calc(100% - 10px) center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.editor option {
+  background: var(--bgInput);
+  color: var(--textPrimary);
+}
+
+.editor :is(input, select, button, summary, .preview):focus-visible {
+  outline: 2px solid var(--theme-color);
+  outline-offset: 2px;
+}
+
+.editor :is(input, select)[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 2.7fr) minmax(175px, 1fr);
+  align-items: stretch;
+  gap: 14px;
+}
+
+.conditions {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.conditions h4,
+.previewPanel h4,
+.conditions p,
+.previewPanel p {
+  margin: 0;
+}
+
+.conditions p,
+.previewPanel p {
+  color: var(--textSecondary);
+  font-size: 13px;
+}
+
+.group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--smart-line);
+  border-radius: 9px;
+  background: var(--smart-tint);
+}
+
+.group .group {
+  border-left: 3px solid var(--smart-line);
+}
+
+.rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 25px;
+  align-items: start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--borderSubtle);
+  border-radius: 8px;
+  background: var(--bgElevated);
+}
+
+.ruleControls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.05fr);
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ruleControls[data-has-value="false"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.ruleControls[data-extra-input] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 0.7fr) minmax(0, 0.7fr);
+}
+
+.ruleControls[data-five-inputs] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) repeat(3, minmax(0, 0.62fr));
+}
+
+.ruleDescription,
+.rule > .error,
+.rule > .chips {
+  grid-column: 1 / -1;
+}
+
+.ruleDescription {
+  color: var(--textSecondary);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.rule > .remove {
+  align-self: end;
+  min-height: 36px;
+}
+
+.groupHeader,
+.row,
+.match,
+.presetList,
+.footer,
+.valueEntry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.valueEntry {
+  flex-wrap: nowrap;
+}
+
+.valueEntry input {
+  flex: 1;
+}
+
+.valueEntry .addValue {
+  min-height: 36px;
+  flex-shrink: 0;
+  padding-inline: 5px;
+}
+
+.row label {
+  flex: 1 1 120px;
+}
+
+.match {
+  gap: 3px;
+  padding: 3px;
+  background: var(--bgInput);
+  border-radius: 8px;
+}
+
+.match button,
+.addValue,
+.remove,
+.save,
+.chips button {
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--textPrimary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.match button[aria-pressed="true"],
+.addValue,
+.chips li {
+  background: var(--smart-tint);
+  border-color: var(--smart-line);
+}
+
+.addValue,
+.chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.remove,
+.chips button {
+  padding: 4px;
+  color: var(--textSecondary);
+}
+
+.remove:hover,
+.chips button:hover {
+  color: var(--danger);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+}
+
+.chips li {
+  max-width: 100%;
+  min-width: 0;
+  padding-left: 8px;
+  border: 1px solid var(--smart-line);
+  border-radius: 6px;
+  color: var(--textPrimary);
+}
+
+.chips span {
+  overflow-wrap: anywhere;
+}
+
+.options,
+.previewPanel {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--borderSubtle);
+  border-radius: 9px;
+}
+
+.options summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.presetList,
+.sortOptions {
+  margin-top: 9px;
+}
+
+.sortOptions {
+  display: grid;
+  gap: 8px;
+}
+
+.sortRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 108px;
+  align-items: end;
+  gap: 8px;
+}
+
+.sortRow button {
+  min-height: 36px;
+  padding-inline: 10px;
+}
+
+.sortRow [data-add-sort] {
+  grid-area: 1 / 3;
+}
+
+.sortRow [data-add-sort] + label {
+  grid-area: 1 / 1 / 2 / 3;
+}
+
+.previewPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--smart-tint);
+  border-color: var(--smart-line);
+}
+
+.preview {
+  display: grid;
+  flex: 1;
+  contain: size;
+  align-content: start;
+  gap: 4px;
+  min-height: 125px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 0 0 0 17px;
+  font-size: 13px;
+}
+
+.footer {
+  position: sticky;
+  bottom: -18px;
+  z-index: 1;
+  justify-content: flex-end;
+  padding: 10px 0;
+  background: var(--bgElevated);
+  border-top: 1px solid var(--borderSubtle);
+}
+
+.save {
+  background: var(--theme-color);
+  color: var(--textPrimary);
+  padding: 8px 14px;
+  font-weight: 700;
+}
+
+.editor button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.error {
+  color: var(--danger);
+  margin: 0;
+  font-size: 13px;
+}
+
+@media (max-width: 700px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .preview {
+    min-height: 160px;
+  }
+}
+
+@media (max-width: 440px) {
+  .ruleControls {
+    gap: 4px;
+  }
+
+  .ruleControls input,
+  .ruleControls select {
+    padding-left: 5px;
+  }
+
+  .valueEntry .addValue span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .group .group {
+    padding: 5px;
+  }
+}

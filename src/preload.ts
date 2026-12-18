@@ -55,6 +55,14 @@ const api: Api = {
   getPlaylists: () => ipcRenderer.invoke("get-playlists"),
   getPlaylist: (id) => ipcRenderer.invoke("get-playlist", id),
   createPlaylist: (name) => ipcRenderer.invoke("create-playlist", name),
+  getSmartPlaylistChoices: () => ipcRenderer.invoke("get-smart-playlist-choices"),
+  previewSmartPlaylist: (definition) => ipcRenderer.invoke("preview-smart-playlist", definition),
+  saveSmartPlaylist: (name, definition, id) =>
+    ipcRenderer.invoke("save-smart-playlist", name, definition, id),
+  refreshSmartPlaylist: (id) => ipcRenderer.invoke("refresh-smart-playlist", id),
+  copySmartPlaylist: (id, name) => ipcRenderer.invoke("copy-smart-playlist", id, name),
+  onSmartPlaylistHistoryChanged: (callback) =>
+    subscribe<void>("smart-playlist-history-changed")(() => callback()),
   saveQueueAsPlaylist: (name, paths) => ipcRenderer.invoke("save-queue-as-playlist", name, paths),
   importPlaylist: () => ipcRenderer.invoke("import-playlist"),
   exportPlaylist: (name, paths, mode) => ipcRenderer.invoke("export-playlist", name, paths, mode),

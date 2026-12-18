@@ -73,6 +73,23 @@ export const getRecentPlays = (limit = 200): PlayRecord[] => {
   return records.slice(0, limit);
 };
 
+let playTimestamps: Map<string, number[]> | undefined;
+
+export function getPlayTimestamps() {
+  if (playTimestamps) return playTimestamps;
+  const index = new Map<string, number[]>();
+  for (const month of listMonths()) {
+    for (const { hash, timestamp } of getHistory(month)) {
+      if (!hash || !Number.isFinite(timestamp)) continue;
+      const plays = index.get(hash);
+      if (plays) plays.push(timestamp);
+      else index.set(hash, [timestamp]);
+    }
+  }
+  for (const plays of index.values()) plays.sort((a, b) => a - b);
+  return (playTimestamps = index);
+}
+
 /* ---------------- RECORDING ---------------- */
 
 // Records a single play: bumps the song's total count and appends a timestamped
@@ -88,5 +105,14 @@ export const recordPlay = (hash: string, timestamp: number = Date.now()): void =
   const key = monthKey(timestamp);
   const history = getHistory(key);
   history.push({ hash, timestamp });
-  writeJson(historyPathFor(key), history);
+  if (writeJson(historyPathFor(key), history) && playTimestamps) {
+    const plays = playTimestamps.get(hash);
+    if (plays) {
+      if (timestamp >= plays[plays.length - 1]) plays.push(timestamp);
+      else {
+        plays.push(timestamp);
+        plays.sort((a, b) => a - b);
+      }
+    } else playTimestamps.set(hash, [timestamp]);
+  }
 };

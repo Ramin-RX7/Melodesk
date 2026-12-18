@@ -117,6 +117,12 @@ export const createApi = (overrides: Partial<Api> = {}): FakeApi => {
     getPlaylists: async () => playlists,
     getPlaylist: async (id) => playlists.find((p) => p.id === id) ?? null,
     createPlaylist: async (name) => createPlaylist(name),
+    getSmartPlaylistChoices: async () => ({}),
+    previewSmartPlaylist: async () => ({ paths: [], count: 0, total: 0, missingSources: [] }),
+    saveSmartPlaylist: async () => null,
+    refreshSmartPlaylist: async () => null,
+    copySmartPlaylist: async (id, name) => createPlaylist(name, findPlaylist(id).songs),
+    onSmartPlaylistHistoryChanged: () => () => {},
     saveQueueAsPlaylist: async (name, songs) => ({
       status: "saved",
       playlist: createPlaylist(name, songs),

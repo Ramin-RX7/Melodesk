@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, protocol, screen } from "electron";
+import { app, BrowserWindow, ipcMain, powerMonitor, protocol, screen } from "electron";
 import path from "path";
 
 import { WindowBounds } from "./renderer/types";
@@ -9,6 +9,7 @@ import { allowSessionFiles } from "./main/services/mediaAccess";
 import { updateLibrary } from "./main/services/library/libraryUpdater";
 import { setupWatcher } from "./main/services/library/libraryWatcher";
 import { registerIpcHandlers } from "./main/ipc/index";
+import { smartPlaylistChanged } from "./main/services/smartPlaylistEvents";
 import {
   getWindowBounds,
   saveWindowBounds,
@@ -246,6 +247,7 @@ if (!app.requestSingleInstanceLock()) {
     allowSessionFiles();
     // Register IPC handlers
     registerIpcHandlers();
+    powerMonitor.on("resume", () => smartPlaylistChanged("all"));
     // Setup file watcher
     await setupWatcher();
     updateLibrary(); // Also run a background update on startup

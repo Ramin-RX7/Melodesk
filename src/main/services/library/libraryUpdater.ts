@@ -12,6 +12,8 @@ import { isSameOrInside, outermostFolders } from "./libraryPaths";
 import { applyMoves, detectMoves, LibraryChanges } from "./songMoves";
 import { getAlbumCovers } from "../albumCovers";
 import { hashPath } from "../hashUtil";
+import { recordLibraryDates } from "./libraryDates";
+import { smartPlaylistChanged } from "../smartPlaylistEvents";
 
 // Only one library update runs at a time: starting a new one aborts the previous run, which
 // then exits without touching the cache.
@@ -104,6 +106,7 @@ export const updateLibrary = async (changedPaths: string[] = []) => {
     if (controller.signal.aborted) return;
     // From here on nothing awaits, so a newer run can't interleave with saving.
     const changes = detectMoves(getCache(), allFiles);
+    recordLibraryDates(Object.values(getCache()), allFiles);
     saveCache(allFiles);
     cleanArtCache(allFiles, [
       ...Object.values(getAllArtistPictures()),
@@ -117,6 +120,7 @@ export const updateLibrary = async (changedPaths: string[] = []) => {
       win.webContents.send("library-updated", allFiles);
     });
     applyMoves(changes.moves);
+    smartPlaylistChanged("library");
     reportFolderAvailability(folders, missing);
     const summary = describeChanges(changes, missing);
     if (summary) notify("info", summary);

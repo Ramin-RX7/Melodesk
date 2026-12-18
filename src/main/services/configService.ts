@@ -15,6 +15,7 @@ const DEFAULT_CONFIG: UserConfig = {
   themeColor: "#1db954",
   volume: 0.5,
   normalizeVolume: false,
+  autoUpdateSmartPlaylists: true,
   ...normalizeTransitionSettings({}),
   removeCurrentSongBehavior: "play-next",
   showSongSelectMenu: true,
@@ -37,6 +38,7 @@ export const getConfig = (): UserConfig => {
     ...DEFAULT_CONFIG,
     ...parsed,
     normalizeVolume: parsed.normalizeVolume === true,
+    autoUpdateSmartPlaylists: parsed.autoUpdateSmartPlaylists !== false,
     ...normalizeTransitionSettings(parsed),
     // Deep-merge `appearance` so a saved config that predates it (or lacks a
     // sub-field) still fills in from defaults.

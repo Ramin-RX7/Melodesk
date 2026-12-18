@@ -8,6 +8,8 @@ type Props = {
   themeColor: string;
   summary?: string;
   canSave?: boolean;
+  initialName?: string;
+  onSmartType?: (name: string) => void;
   onCancel: () => void;
   /** Return an error message to keep the draft open. */
   onSave: (name: string) => Promise<string | void>;
@@ -19,6 +21,8 @@ export function PlaylistNameDialog({
   themeColor,
   summary,
   canSave = true,
+  initialName = "",
+  onSmartType,
   onCancel,
   onSave,
 }: Props) {
@@ -26,7 +30,7 @@ export function PlaylistNameDialog({
   const summaryId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const inFlight = useRef(false);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -82,7 +86,7 @@ export function PlaylistNameDialog({
           }
           if (event.key === "Tab") {
             const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-              "input, button:not(:disabled)",
+              "input, select:not(:disabled), button:not(:disabled)",
             );
             const edge = event.shiftKey ? controls[0] : controls[controls.length - 1];
             if (document.activeElement === edge) {
@@ -122,6 +126,21 @@ export function PlaylistNameDialog({
             }}
           />
         </label>
+        {onSmartType && (
+          <label
+            className={styles.message}
+            style={{ display: "flex", alignItems: "center", gap: 8 }}
+          >
+            <input
+              type="checkbox"
+              checked={false}
+              disabled={saving}
+              onChange={() => onSmartType(name)}
+              style={{ accentColor: themeColor }}
+            />
+            Smart playlist
+          </label>
+        )}
         {error && (
           <div role="alert" className={styles.message}>
             {error}

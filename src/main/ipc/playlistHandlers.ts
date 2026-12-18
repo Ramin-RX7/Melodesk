@@ -4,7 +4,19 @@ import { readFile } from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 
-import type { PlaylistExportPathMode, SaveQueueResult } from "../../renderer/types";
+import type { Playlist, PlaylistExportPathMode, SaveQueueResult } from "../../renderer/types";
+import {
+  smartFields,
+  smartRules,
+  validSmartDefinition,
+  type SmartSource,
+} from "../../utils/smartPlaylistRules";
+import {
+  evaluateSmartPlaylist,
+  getSmartChoices,
+  smartPlaylistContext,
+} from "../services/smartPlaylists";
+import { onSmartPlaylistChange, smartPlaylistChanged } from "../services/smartPlaylistEvents";
 import { BUILT_IN_PLAYLIST_NAMES } from "../../types/playlist";
 import { UNDO_DURATION_MS, type PlaylistUndoResult } from "../../types/undo";
 import type { UnavailablePlaylist, UnavailableRemovalResult } from "../../types/libraryHealth";
@@ -15,6 +27,8 @@ import { askUser } from "../services/confirmService";
 import { hashPath } from "../services/hashUtil";
 import { setAside, writeJson } from "../services/jsonStore";
 import { isSameOrInside } from "../services/library/libraryPaths";
+import { updateLibrary } from "../services/library/libraryUpdater";
+import { setupWatcher } from "../services/library/libraryWatcher";
 import { notify } from "../services/notifyService";
 import {
   formatPlaylist,
@@ -28,17 +42,6 @@ import {
 } from "../services/playlistExchange";
 
 const PLAYLISTS_DIR = path.join(app.getPath("userData"), "playlists");
-
-interface Playlist {
-  id: string;
-  name: string;
-  description?: string;
-  songs: string[];
-  sortBy?: "custom" | "title" | "artist" | "duration";
-  sortDescending?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
 
 type PlaylistRemoval = {
   owner: WebContents;
@@ -95,6 +98,17 @@ const salvageStringArray = (text: string, key: string): string[] => {
 const normalizePlaylist = (value: unknown, id: string): Playlist | null => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const data = value as Partial<Playlist>;
+  if (
+    "smart" in data &&
+    (!data.smart ||
+      !validSmartDefinition(data.smart.definition) ||
+      !Array.isArray(data.smart.entries) ||
+      !data.smart.entries.every(
+        (entry) => entry && typeof entry.id === "string" && typeof entry.path === "string",
+      ) ||
+      !Number.isFinite(data.smart.lastUpdated))
+  )
+    return null;
   const now = new Date().toISOString();
   return {
     ...data,
@@ -153,6 +167,10 @@ const loadPlaylistFile = (fileName: string): Playlist | null => {
     }
 
     const name = salvageString(text, "name");
+    if (/"smart"\s*:/.test(text)) {
+      notify("error", "A smart playlist could not be recovered. Its original file was kept.");
+      return null;
+    }
     const songs = salvageStringArray(text, "songs");
     if (!name && songs.length === 0) {
       notify(
@@ -203,6 +221,8 @@ export const getAllPlaylists = (): Playlist[] => {
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 };
 
+export const getRegularPlaylists = () => getAllPlaylists().filter(({ smart }) => !smart);
+
 // Tells every window that playlists changed, so an open playlist page reloads.
 const broadcastPlaylistsChanged = () => {
   BrowserWindow.getAllWindows().forEach((win) => win.webContents.send("playlists-changed"));
@@ -215,6 +235,7 @@ const savePlaylist = (playlist: Playlist) => {
   const pending = pendingRemovals.get(playlist.id);
   if (pending && !sameSongs(playlist.songs, pending.after)) expireRemoval(playlist.id);
   broadcastPlaylistsChanged();
+  if (!playlist.smart) smartPlaylistChanged("playlists");
   return true;
 };
 
@@ -415,7 +436,19 @@ export const replaceSongPaths = (replace: (songPath: string) => string) => {
       if (
         !writeJson(
           path.join(PLAYLISTS_DIR, `${playlist.id}.json`),
-          { ...playlist, songs },
+          {
+            ...playlist,
+            songs,
+            ...(playlist.smart && {
+              smart: {
+                ...playlist.smart,
+                entries: playlist.smart.entries.map((entry) => ({
+                  ...entry,
+                  path: replace(entry.path),
+                })),
+              },
+            }),
+          },
           { pretty: true },
         )
       )
@@ -428,7 +461,10 @@ export const replaceSongPaths = (replace: (songPath: string) => string) => {
       pending.after = songs;
     }
   }
-  if (changed) broadcastPlaylistsChanged();
+  if (changed) {
+    broadcastPlaylistsChanged();
+    smartPlaylistChanged("playlists");
+  }
 };
 
 // Song titles for messages (from the library cache), falling back to the file name.
@@ -452,7 +488,7 @@ function libraryFolderAvailability() {
 function unavailablePlaylists(): UnavailablePlaylist[] {
   const cache = getCache();
   const folders = libraryFolderAvailability();
-  return getAllPlaylists().flatMap(({ id, name, songs }) => {
+  return getRegularPlaylists().flatMap(({ id, name, songs }) => {
     const entries = songs.flatMap((file, index) => {
       const offline = folders.some(({ root, online }) => !online && isSameOrInside(file, root));
       return offline || !cache[hashPath(file)]?.isMedia ? [{ path: file, index, offline }] : [];
@@ -474,19 +510,238 @@ function canRemoveUnavailable(file: string, folders: ReturnType<typeof libraryFo
   }
 }
 
+const offlineLibrary = () => libraryFolderAvailability().some(({ online }) => !online);
+const pathsById = () =>
+  new Map(Object.values(getCache()).map(({ hash, path }) => [hash ?? hashPath(path), path]));
+
+function presentPlaylist(
+  playlist: Playlist,
+  sources: Set<string>,
+  paths = pathsById(),
+  offline = offlineLibrary(),
+): Playlist {
+  if (!playlist.smart) return playlist;
+  const missing = smartRules(playlist.smart.definition.group).some(
+    ({ field, value }) => field === "playlist" && !sources.has(String(value)),
+  );
+  return {
+    ...playlist,
+    songs: playlist.smart.entries.map((entry) => paths.get(entry.id) ?? entry.path),
+    smartOffline: offline,
+    smart: missing ? { ...playlist.smart, status: "missing-source" } : playlist.smart,
+  };
+}
+
+const usesHistory = (definition: NonNullable<Playlist["smart"]>["definition"]) =>
+  smartRules(definition.group).some(({ field }) => smartFields[field][2] === "history") ||
+  definition.sort.some(({ field }) => ["firstPlayed", "lastPlayed", "playCount"].includes(field));
+
+function registerSmartPlaylists() {
+  type Trigger = Parameters<typeof smartPlaylistChanged>[0];
+  const pending = new Set<Trigger>();
+  const deadlines = new Map<string, number>();
+  let batch: ReturnType<typeof setTimeout> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let reconnect: ReturnType<typeof setTimeout> | undefined;
+  let waitingForLibrary = false;
+  let rescanning = false;
+  const watchOfflineFolders = () => {
+    if (reconnect) return;
+    reconnect = setTimeout(() => {
+      reconnect = undefined;
+      smartPlaylistChanged("all");
+    }, 30_000);
+    reconnect.unref();
+  };
+  const scheduleDeadline = () => {
+    clearTimeout(timer);
+    const next = Math.min(Infinity, ...deadlines.values());
+    if (!Number.isFinite(next) || !getConfig().autoUpdateSmartPlaylists) return;
+    timer = setTimeout(
+      () => smartPlaylistChanged("time"),
+      Math.min(2_147_483_647, Math.max(1, next - Date.now())),
+    );
+    timer.unref();
+  };
+  const refresh = (playlist: Playlist, context: ReturnType<typeof smartPlaylistContext>) => {
+    if (!playlist.smart) return null;
+    const now = Date.now();
+    const result = evaluateSmartPlaylist(playlist.smart.definition, context, now);
+    if (result.missingSources.length) {
+      deadlines.delete(playlist.id);
+      return null;
+    }
+    const updated: Playlist = {
+      ...playlist,
+      songs: result.entries.map(({ path }) => path),
+      smart: { ...playlist.smart, entries: result.entries, lastUpdated: now, status: "ready" },
+    };
+    if (!savePlaylist(updated)) {
+      deadlines.delete(playlist.id);
+      return null;
+    }
+    deadlines.set(playlist.id, result.nextUpdate);
+    return updated;
+  };
+
+  onSmartPlaylistChange((trigger) => {
+    pending.add(trigger);
+    if (batch) return;
+    batch = setTimeout(() => {
+      batch = undefined;
+      const changes = new Set(pending);
+      pending.clear();
+      const autoUpdate = getConfig().autoUpdateSmartPlaylists;
+      const offline = offlineLibrary();
+      if (offline) waitingForLibrary = true;
+      if (!autoUpdate || offline) {
+        deadlines.clear();
+        clearTimeout(timer);
+        clearTimeout(reconnect);
+        reconnect = undefined;
+        if (autoUpdate && getAllPlaylists().some(({ smart }) => smart)) watchOfflineFolders();
+        if (changes.has("library") || changes.has("settings") || changes.has("all"))
+          broadcastPlaylistsChanged();
+        return;
+      }
+      if (waitingForLibrary && !changes.has("library")) {
+        if (rescanning) return;
+        rescanning = true;
+        void setupWatcher()
+          .catch(console.error)
+          .then(() => updateLibrary())
+          .finally(() => {
+            rescanning = false;
+            if (waitingForLibrary) watchOfflineFolders();
+          });
+        return;
+      }
+      waitingForLibrary = false;
+      clearTimeout(reconnect);
+      reconnect = undefined;
+      const playlists = getAllPlaylists();
+      const candidates = playlists.filter(({ id, smart }) => {
+        if (!smart) return false;
+        if (
+          changes.has("all") ||
+          changes.has("settings") ||
+          changes.has("library") ||
+          (changes.has("time") && (deadlines.get(id) ?? Infinity) <= Date.now())
+        )
+          return true;
+        if (changes.has("history") && usesHistory(smart.definition)) return true;
+        return smartRules(smart.definition.group).some(({ field }) =>
+          changes.has(smartFields[field][2] as SmartSource),
+        );
+      });
+      for (const id of deadlines.keys()) {
+        if (!playlists.some((playlist) => playlist.id === id)) deadlines.delete(id);
+      }
+      if (candidates.length) {
+        const context = smartPlaylistContext(
+          playlists,
+          candidates.some(({ smart }) => usesHistory(smart!.definition)),
+        );
+        for (const playlist of candidates) refresh(playlist, context);
+      }
+      scheduleDeadline();
+    }, 100);
+    batch.unref();
+  });
+
+  ipcMain.handle("get-smart-playlist-choices", () => getSmartChoices(getAllPlaylists()));
+  ipcMain.handle("preview-smart-playlist", (_event, definition: unknown) => {
+    if (!validSmartDefinition(definition)) return null;
+    const context = smartPlaylistContext(getAllPlaylists(), usesHistory(definition));
+    const result = evaluateSmartPlaylist(definition, context);
+    return {
+      total: result.total,
+      count: result.entries.length,
+      paths: result.entries.slice(0, 100).map(({ path }) => path),
+      missingSources: result.missingSources,
+      nextUpdate: Number.isFinite(result.nextUpdate) ? result.nextUpdate : undefined,
+    };
+  });
+  ipcMain.handle(
+    "save-smart-playlist",
+    (_event, name: unknown, definition: unknown, id: unknown) => {
+      if (typeof name !== "string" || !name.trim() || !validSmartDefinition(definition))
+        return null;
+      const existing = id === undefined ? null : findPlaylist(id);
+      if (id !== undefined && !existing?.smart) return null;
+      const now = new Date().toISOString();
+      const playlist: Playlist = {
+        id: existing?.id ?? crypto.randomUUID(),
+        name: name.trim(),
+        description: existing?.description,
+        songs: existing?.songs ?? [],
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        smart: {
+          definition,
+          entries: existing?.smart?.entries ?? [],
+          lastUpdated: existing?.smart?.lastUpdated ?? 0,
+          status: "pending",
+        },
+      };
+      const offline = offlineLibrary();
+      if (offline) smartPlaylistChanged("settings");
+      if (existing && (!getConfig().autoUpdateSmartPlaylists || offline))
+        return savePlaylist(playlist) ? playlist : null;
+      const updated = refresh(
+        playlist,
+        smartPlaylistContext(getAllPlaylists(), usesHistory(definition)),
+      );
+      scheduleDeadline();
+      return updated;
+    },
+  );
+  ipcMain.handle("refresh-smart-playlist", (_event, id: unknown) => {
+    const playlist = findPlaylist(id);
+    if (!playlist?.smart) return null;
+    if (offlineLibrary()) smartPlaylistChanged("settings");
+    const updated = refresh(
+      playlist,
+      smartPlaylistContext(getAllPlaylists(), usesHistory(playlist.smart.definition)),
+    );
+    scheduleDeadline();
+    return updated;
+  });
+  ipcMain.handle("copy-smart-playlist", (_event, id: unknown, name: unknown) => {
+    const playlist = findPlaylist(id);
+    if (!playlist?.smart || typeof name !== "string" || !name.trim()) return null;
+    const paths = pathsById();
+    return createPlaylist(
+      name.trim(),
+      playlist.smart.entries.map((entry) => paths.get(entry.id) ?? entry.path),
+    );
+  });
+}
+
 export function setupPlaylistHandlers() {
   if (!fs.existsSync(PLAYLISTS_DIR)) {
     fs.mkdirSync(PLAYLISTS_DIR, { recursive: true });
   }
+  registerSmartPlaylists();
   ipcMain.handle("get-playlists", () => {
-    return getAllPlaylists();
+    const playlists = getAllPlaylists();
+    if (!playlists.some(({ smart }) => smart)) return playlists;
+    const sources = new Set(playlists.filter(({ smart }) => !smart).map(({ id }) => id));
+    const paths = pathsById();
+    const offline = offlineLibrary();
+    return playlists.map((playlist) => presentPlaylist(playlist, sources, paths, offline));
   });
   ipcMain.handle("get-unavailable-playlist-entries", () => unavailablePlaylists());
   ipcMain.handle(
     "remove-unavailable-playlist-entries",
     ({ sender }, id: unknown, expected: unknown, indices: unknown): UnavailableRemovalResult => {
       const playlist = findPlaylist(id);
-      if (!playlist || !Array.isArray(expected) || !sameSongs(playlist.songs, expected))
+      if (
+        !playlist ||
+        playlist.smart ||
+        !Array.isArray(expected) ||
+        !sameSongs(playlist.songs, expected)
+      )
         return "changed";
       if (
         !Array.isArray(indices) ||
@@ -520,6 +775,7 @@ export function setupPlaylistHandlers() {
   );
   function applyFavoritesChange(result: ReturnType<typeof setFavorite>) {
     if (result === "changed") {
+      smartPlaylistChanged("favorites");
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send("favorites-changed", getFavorites());
       }
@@ -538,7 +794,7 @@ export function setupPlaylistHandlers() {
         [...indices].some((i) => !Number.isInteger(i) || i < 0 || i >= expected.length)
       )
         return false;
-      if (!playlist || !sameSongs(playlist.songs, expected)) {
+      if (!playlist || playlist.smart || !sameSongs(playlist.songs, expected)) {
         notify("info", "This playlist changed. Choose the songs to remove again.");
         return false;
       }
@@ -565,6 +821,7 @@ export function setupPlaylistHandlers() {
       const playlist = findPlaylist(id);
       if (
         !playlist ||
+        playlist.smart ||
         pendingRemovals.get(id) !== pending ||
         !sameSongs(playlist.songs, pending.after)
       ) {
@@ -582,7 +839,10 @@ export function setupPlaylistHandlers() {
   );
 
   ipcMain.handle("get-playlist", (_event, id: string) => {
-    return findPlaylist(id);
+    const playlist = findPlaylist(id);
+    return playlist?.smart
+      ? presentPlaylist(playlist, new Set(getRegularPlaylists().map((source) => source.id)))
+      : playlist;
   });
 
   ipcMain.handle("create-playlist", (_event, name: unknown) =>
@@ -675,13 +935,25 @@ export function setupPlaylistHandlers() {
       try {
         const existing = findPlaylist(id);
         if (!existing) return null;
+        if (
+          !data ||
+          typeof data !== "object" ||
+          Object.keys(data).some(
+            (key) =>
+              !(
+                existing.smart
+                  ? ["name", "description"]
+                  : ["name", "description", "songs", "sortBy", "sortDescending"]
+              ).includes(key),
+          )
+        )
+          return null;
         const updated: Playlist = {
           ...existing,
           ...data,
           updatedAt: new Date().toISOString(),
         };
-        savePlaylist(updated);
-        return updated;
+        return savePlaylist(updated) ? updated : null;
       } catch (error) {
         console.error("Failed to update playlist:", error);
         return null;
@@ -699,6 +971,7 @@ export function setupPlaylistHandlers() {
       fs.rmSync(`${filePath}.bak`, { force: true });
       expireRemoval(id);
       broadcastPlaylistsChanged();
+      smartPlaylistChanged("playlists");
     } catch (error) {
       console.error("Failed to delete playlist:", error);
     }
@@ -708,6 +981,7 @@ export function setupPlaylistHandlers() {
   // chooses to add them anyway, skip them, or cancel. Resolves to the playlist (null if cancelled).
   ipcMain.handle("add-songs-to-playlist", async (event, id: string, paths: string[]) => {
     const playlist = findPlaylist(id);
+    if (playlist?.smart) return null;
     if (!playlist || paths.length === 0) return playlist;
 
     const seen = new Set(playlist.songs);
@@ -746,7 +1020,7 @@ export function setupPlaylistHandlers() {
       return playlist;
     }
     const current = findPlaylist(id);
-    if (!current || !sameSongs(current.songs, playlist.songs)) {
+    if (!current || current.smart || !sameSongs(current.songs, playlist.songs)) {
       notify("info", "This playlist changed. Try adding the songs again.");
       return null;
     }
@@ -771,7 +1045,7 @@ export function setupPlaylistHandlers() {
   // Removes repeated songs from a playlist (keeping the first copy of each) after confirmation.
   ipcMain.handle("remove-playlist-duplicates", async (event, id: string) => {
     const playlist = findPlaylist(id);
-    if (!playlist) return null;
+    if (!playlist || playlist.smart) return null;
 
     const songs = [...new Set(playlist.songs)];
     const removed = playlist.songs.length - songs.length;
@@ -791,7 +1065,7 @@ export function setupPlaylistHandlers() {
     if (response !== 0) return playlist;
 
     const current = findPlaylist(id);
-    if (!current || !sameSongs(current.songs, playlist.songs)) {
+    if (!current || current.smart || !sameSongs(current.songs, playlist.songs)) {
       notify("info", "This playlist changed. Try removing duplicates again.");
       return null;
     }

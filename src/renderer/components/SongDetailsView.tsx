@@ -79,7 +79,10 @@ export function SongDetailsView({
 
   useEffect(() => {
     if (showPlaylistModal) {
-      window.api.getPlaylists().then(setPlaylists).catch(console.error);
+      window.api
+        .getPlaylists()
+        .then((items) => setPlaylists(items.filter(({ smart }) => !smart)))
+        .catch(console.error);
     }
   }, [showPlaylistModal]);
 

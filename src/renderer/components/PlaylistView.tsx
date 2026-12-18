@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { ConfirmOptions, FileItem, Playlist, PlayRecord } from "../types";
 import { BUILT_IN_PLAYLIST_NAMES } from "../../types/playlist";
 import { formatArtists } from "../../utils/metadata";
@@ -18,11 +18,13 @@ import {
   IoCopyOutline,
   IoDownloadOutline,
   IoShareOutline,
+  IoSparkles,
 } from "react-icons/io5";
 import { colors } from "../theme/colors";
 import { useSongSelection, type SongMenu } from "../../hooks/useSongSelection";
 import { VirtualGrid } from "./VirtualGrid";
 import { PlaylistNameDialog } from "./PlaylistNameDialog";
+const SmartPlaylistEditor = lazy(() => import("./SmartPlaylistEditor"));
 
 const RECENTLY_PLAYED_ID = "__recently_played__";
 const MOST_PLAYED_ID = "__most_played__";
@@ -67,6 +69,8 @@ interface PlaylistViewProps {
   favoriteIds: readonly string[] | undefined;
   themeColor: string;
   onPlayTrack: (track: FileItem, queue: FileItem[]) => void;
+  onShufflePlay?: (tracks: FileItem[]) => void;
+  autoUpdateSmartPlaylists?: boolean;
   currentTrack: FileItem | null;
   configDoubleClickToPlay: boolean;
   onContextMenu?: SongMenu;
@@ -85,6 +89,8 @@ export function PlaylistView({
   favoriteIds,
   themeColor,
   onPlayTrack,
+  onShufflePlay,
+  autoUpdateSmartPlaylists = true,
   currentTrack,
   configDoubleClickToPlay,
   onContextMenu,
@@ -157,7 +163,14 @@ export function PlaylistView({
   );
   const selectedPlaylist = allPlaylists.find((p) => p.id === selectedPlaylistId) ?? null;
   const isFixed = selectedPlaylist?.isFixed ?? false;
+  const isSmart = !!selectedPlaylist?.smart;
+  const editableSongs = !isFixed && !isSmart;
   const [isCreating, setIsCreating] = useState(false);
+  const [smartCreate, setSmartCreate] = useState(false);
+  const [createName, setCreateName] = useState("");
+  const [smartDialog, setSmartDialog] = useState<{ id: string; mode: "edit" | "copy" }>();
+  const [smartBusy, setSmartBusy] = useState(false);
+  const [smartError, setSmartError] = useState<{ id: string; message: string }>();
   const [isTransferring, setIsTransferring] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [listSearchQuery, setListSearchQuery] = useState(initialSearch ?? "");
@@ -193,6 +206,7 @@ export function PlaylistView({
       setEditDescription(selectedPlaylist.description ?? "");
       setIsEditingDescription(false);
     }
+    setSmartDialog(undefined);
     // Only when another playlist is opened, not when this one's songs change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPlaylist?.id]);
@@ -288,7 +302,7 @@ export function PlaylistView({
   };
 
   const handleAddSong = async (track: FileItem) => {
-    if (!selectedPlaylist || selectedPlaylist.isFixed) return;
+    if (!selectedPlaylist || !editableSongs) return;
     try {
       const updated = await window.api.addSongsToPlaylist(selectedPlaylist.id, [track.path]);
       if (updated) setPlaylists(playlists.map((p) => (p.id === updated.id ? updated : p)));
@@ -298,12 +312,12 @@ export function PlaylistView({
   };
 
   const handleRemoveDuplicates = async () => {
-    if (!selectedPlaylist || selectedPlaylist.isFixed) return;
+    if (!selectedPlaylist || !editableSongs) return;
     await window.api.removePlaylistDuplicates(selectedPlaylist.id);
   };
 
   const handleRemoveSong = async (indexToRemove: number) => {
-    if (!selectedPlaylist || selectedPlaylist.isFixed) return;
+    if (!selectedPlaylist || !editableSongs) return;
     try {
       await window.api.removePlaylistEntries(selectedPlaylist.id, selectedPlaylist.songs, [
         indexToRemove,
@@ -316,7 +330,7 @@ export function PlaylistView({
   const handleSortEnd = async () => {
     if (
       !selectedPlaylist ||
-      selectedPlaylist.isFixed ||
+      !editableSongs ||
       dragItem.current === null ||
       dragOverItem.current === null ||
       dragItem.current === dragOverItem.current
@@ -460,7 +474,7 @@ export function PlaylistView({
     );
   }
 
-  if (sortBy !== "custom") {
+  if (editableSongs && sortBy !== "custom") {
     filteredTracks.sort((a, b) => {
       let res = 0;
       if (sortBy === "title") {
@@ -486,7 +500,7 @@ export function PlaylistView({
     onContextMenu,
     {
       playlist:
-        selectedPlaylist && !isFixed
+        selectedPlaylist && editableSongs
           ? { id: selectedPlaylist.id, paths: selectedPlaylist.songs }
           : undefined,
     },
@@ -497,6 +511,26 @@ export function PlaylistView({
       const track = pathToTrack.get(path);
       return track ? [track] : [];
     });
+    const unavailable = isSmart
+      ? selectedPlaylist.songs.filter((path) => !pathToTrack.has(path))
+      : [];
+    const refreshSmart = async () => {
+      if (smartBusy) return;
+      setSmartBusy(true);
+      setSmartError(undefined);
+      try {
+        const updated = await window.api.refreshSmartPlaylist(selectedPlaylist.id);
+        if (!updated) throw new Error("Smart playlist refresh failed");
+        await loadPlaylists();
+      } catch {
+        setSmartError({
+          id: selectedPlaylist.id,
+          message: "Couldn’t update the smart playlist. Check its rules and try again.",
+        });
+      } finally {
+        setSmartBusy(false);
+      }
+    };
     const totalDuration = tracks.reduce((sum, t) => sum + (t.metadata?.duration || 0), 0);
     return (
       <div
@@ -687,7 +721,7 @@ export function PlaylistView({
               >
                 <IoShareOutline /> Export Playlist
               </button>
-              {!isFixed && (
+              {editableSongs && (
                 <button
                   onClick={() => setIsAddingSongs(true)}
                   style={{
@@ -706,7 +740,7 @@ export function PlaylistView({
                   <IoAdd /> Add Songs
                 </button>
               )}
-              {!isFixed && (
+              {editableSongs && (
                 <button
                   onClick={handleRemoveDuplicates}
                   title="Remove songs that appear more than once (keeps the first copy)"
@@ -726,7 +760,78 @@ export function PlaylistView({
                   <IoCopyOutline /> Remove Duplicates
                 </button>
               )}
+              {selectedPlaylist.smart && (
+                <>
+                  {onShufflePlay && (
+                    <button
+                      type="button"
+                      style={transferButtonStyle}
+                      disabled={!tracks.length}
+                      onClick={() => onShufflePlay(tracks)}
+                    >
+                      Shuffle
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    style={transferButtonStyle}
+                    onClick={() => setSmartDialog({ id: selectedPlaylist.id, mode: "edit" })}
+                  >
+                    Edit rules
+                  </button>
+                  <button
+                    type="button"
+                    style={transferButtonStyle}
+                    disabled={smartBusy || selectedPlaylist.smart.status === "missing-source"}
+                    onClick={() => void refreshSmart()}
+                  >
+                    {smartBusy ? "Updating…" : "Update now"}
+                  </button>
+                  <button
+                    type="button"
+                    style={transferButtonStyle}
+                    onClick={() => setSmartDialog({ id: selectedPlaylist.id, mode: "copy" })}
+                  >
+                    Copy to Regular Playlist
+                  </button>
+                </>
+              )}
             </div>
+            {selectedPlaylist.smart && (
+              <div style={{ color: colors.textMuted, marginTop: 8 }} aria-live="polite">
+                <span>
+                  Last updated {new Date(selectedPlaylist.smart.lastUpdated).toLocaleString()}
+                </span>
+                {!autoUpdateSmartPlaylists && <div>Automatic updates are off.</div>}
+                {selectedPlaylist.smart.status === "pending" && (
+                  <div>Rule changes will apply on the next update.</div>
+                )}
+                {selectedPlaylist.smart.status === "missing-source" && (
+                  <div>A source playlist is missing. Edit the rules to resume updates.</div>
+                )}
+                {selectedPlaylist.smartOffline && (
+                  <div>A library folder is offline. Update now uses the available library.</div>
+                )}
+                {smartError?.id === selectedPlaylist.id && (
+                  <div role="alert">{smartError.message}</div>
+                )}
+                {!!unavailable.length && (
+                  <details>
+                    <summary>
+                      {unavailable.length} unavailable{" "}
+                      {unavailable.length === 1 ? "track" : "tracks"}
+                    </summary>
+                    <ul>
+                      {unavailable.map((path, index) => (
+                        <li key={index} title={path}>
+                          {path.split(/[\\/]/).pop() || path}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -765,7 +870,7 @@ export function PlaylistView({
               }}
             />
           </div>
-          {!isFixed && (
+          {editableSongs && (
             <div
               style={{
                 display: "flex",
@@ -844,7 +949,7 @@ export function PlaylistView({
             renderItem={({ track, originalIndex }, i) => (
               <div
                 {...bind(listId, i)}
-                draggable={!isFixed && sortBy === "custom" && !searchQuery}
+                draggable={editableSongs && sortBy === "custom" && !searchQuery}
                 onDragStart={() => (dragItem.current = originalIndex)}
                 onDragEnter={() => (dragOverItem.current = originalIndex)}
                 onDragEnd={handleSortEnd}
@@ -943,7 +1048,7 @@ export function PlaylistView({
                         .padStart(2, "0")}`
                     : "-:--"}
                 </div>
-                {!isFixed && (
+                {editableSongs && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1107,6 +1212,36 @@ export function PlaylistView({
             </div>
           </div>
         )}
+        {smartDialog?.id === selectedPlaylist.id && smartDialog.mode === "edit" && (
+          <Suspense fallback={<p role="status">Opening the rule editor…</p>}>
+            <SmartPlaylistEditor
+              playlist={selectedPlaylist}
+              tracks={allTracks}
+              onClose={() => setSmartDialog(undefined)}
+              onSaved={() => {
+                setSmartDialog(undefined);
+                void loadPlaylists();
+              }}
+            />
+          </Suspense>
+        )}
+        {smartDialog?.id === selectedPlaylist.id && smartDialog.mode === "copy" && (
+          <PlaylistNameDialog
+            title="Copy to Regular Playlist"
+            submitLabel="Copy"
+            themeColor={themeColor}
+            initialName={`${selectedPlaylist.name} Copy`}
+            summary={`${selectedPlaylist.songs.length} saved tracks${unavailable.length ? `, including ${unavailable.length} unavailable` : ""}.`}
+            onCancel={() => setSmartDialog(undefined)}
+            onSave={async (name) => {
+              const copy = await window.api.copySmartPlaylist(selectedPlaylist.id, name);
+              if (!copy) return "Couldn’t copy the smart playlist. Try again.";
+              setPlaylists((current) => [copy, ...current.filter(({ id }) => id !== copy.id)]);
+              setSmartDialog(undefined);
+              onPlaylistSelect(copy.id);
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -1172,7 +1307,11 @@ export function PlaylistView({
             <IoDownloadOutline /> Import Playlist
           </button>
           <button
-            onClick={() => setIsCreating(true)}
+            onClick={() => {
+              setCreateName("");
+              setSmartCreate(false);
+              setIsCreating(true);
+            }}
             style={{
               backgroundColor: themeColor,
               color: colors.textPrimary,
@@ -1251,6 +1390,14 @@ export function PlaylistView({
                   whiteSpace: "nowrap",
                 }}
               >
+                {playlist.smart && (
+                  <IoSparkles
+                    role="img"
+                    aria-label="Smart playlist"
+                    title="Smart playlist"
+                    style={{ color: themeColor, marginRight: 6, verticalAlign: "middle" }}
+                  />
+                )}
                 {playlist.name}
               </div>
               <div style={{ fontSize: "12px", color: colors.textDim }}>
@@ -1301,14 +1448,40 @@ export function PlaylistView({
         </div>
       </div>
 
-      {isCreating && (
+      {isCreating && !smartCreate && (
         <PlaylistNameDialog
           title="Create New Playlist"
           submitLabel="Create"
           themeColor={themeColor}
+          initialName={createName}
+          onSmartType={(name) => {
+            setCreateName(name);
+            setSmartCreate(true);
+          }}
           onCancel={() => setIsCreating(false)}
           onSave={handleCreatePlaylist}
         />
+      )}
+      {isCreating && smartCreate && (
+        <Suspense fallback={<p role="status">Opening the rule editor…</p>}>
+          <SmartPlaylistEditor
+            tracks={allTracks}
+            initialName={createName}
+            onRegular={(name) => {
+              setCreateName(name);
+              setSmartCreate(false);
+            }}
+            onClose={() => setIsCreating(false)}
+            onSaved={(playlist) => {
+              setPlaylists((current) => [
+                playlist,
+                ...current.filter(({ id }) => id !== playlist.id),
+              ]);
+              setIsCreating(false);
+              onPlaylistSelect(playlist.id);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

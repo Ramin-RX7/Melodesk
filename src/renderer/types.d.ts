@@ -2,6 +2,12 @@ import { Keybindings } from "../utils/keybindings";
 import type { TrackReplayGain } from "../utils/replayGain";
 import type { VolumeAnalysisRequest, VolumeAnalysisResult } from "../types/volumeAnalysis";
 import type {
+  SmartChoices,
+  SmartDefinition,
+  SmartPreview,
+  SmartState,
+} from "../utils/smartPlaylistRules";
+import type {
   DuplicateProgress,
   DuplicateScanResult,
   UnavailablePlaylist,
@@ -22,6 +28,7 @@ export interface UserConfig {
   themeColor: string;
   volume: number;
   normalizeVolume: boolean;
+  autoUpdateSmartPlaylists: boolean;
   gaplessPlayback: boolean;
   crossfadeSeconds: number;
   pauseFadeMs: number;
@@ -115,6 +122,7 @@ export interface FileItem {
     bitrate?: number;
     bpm?: number;
     lyrics?: string;
+    hasSyncedLyrics?: boolean;
     /** Null records that the file's tags were read and contain no track ReplayGain. */
     replayGain?: TrackReplayGain | null;
   };
@@ -222,6 +230,8 @@ export interface Playlist {
   createdAt: string;
   updatedAt: string;
   isFixed?: boolean;
+  smart?: SmartState;
+  smartOffline?: boolean;
 }
 
 export type SaveQueueResult =
@@ -321,6 +331,16 @@ declare global {
       getPlaylists: () => Promise<Playlist[]>;
       getPlaylist: (id: string) => Promise<Playlist | null>;
       createPlaylist: (name: string) => Promise<Playlist | null>;
+      getSmartPlaylistChoices: () => Promise<SmartChoices>;
+      previewSmartPlaylist: (definition: SmartDefinition) => Promise<SmartPreview | null>;
+      saveSmartPlaylist: (
+        name: string,
+        definition: SmartDefinition,
+        id?: string,
+      ) => Promise<Playlist | null>;
+      refreshSmartPlaylist: (id: string) => Promise<Playlist | null>;
+      copySmartPlaylist: (id: string, name: string) => Promise<Playlist | null>;
+      onSmartPlaylistHistoryChanged: (callback: () => void) => () => void;
       saveQueueAsPlaylist: (name: string, paths: string[]) => Promise<SaveQueueResult>;
       importPlaylist: () => Promise<Playlist | null>;
       exportPlaylist: (

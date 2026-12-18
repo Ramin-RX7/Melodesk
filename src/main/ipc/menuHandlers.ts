@@ -7,7 +7,7 @@ import {
   GroupContextMenuAction,
 } from "../../renderer/types";
 import { artistsOf } from "../../utils/metadata";
-import { getAllPlaylists } from "./playlistHandlers";
+import { getRegularPlaylists } from "./playlistHandlers";
 import { getFavorites, getFavoriteSongId } from "../services/favoritesService";
 
 export function registerMenuHandlers() {
@@ -20,7 +20,7 @@ export function registerMenuHandlers() {
           label,
           click: () => resolve(action),
         });
-        const playlists = getAllPlaylists();
+        const playlists = getRegularPlaylists();
         const template: MenuItemConstructorOptions[] = [
           { label: `${options.count} selected`, enabled: false },
           item("Play Selection", { type: "play-selection" }),
@@ -60,7 +60,7 @@ export function registerMenuHandlers() {
   ipcMain.handle("show-group-context-menu", (event, _groupName: string) => {
     return new Promise((resolve) => {
       let actionSelected = false;
-      const playlists = getAllPlaylists();
+      const playlists = getRegularPlaylists();
 
       const handleAction = (action: GroupContextMenuAction) => {
         actionSelected = true;
@@ -100,7 +100,7 @@ export function registerMenuHandlers() {
   ipcMain.handle("show-song-context-menu", (event, song: FileItem | null, allowSelect: unknown) => {
     return new Promise((resolve) => {
       let actionSelected = false;
-      const playlists = getAllPlaylists();
+      const playlists = getRegularPlaylists();
 
       const handleAction = (action: ContextMenuAction) => {
         actionSelected = true;

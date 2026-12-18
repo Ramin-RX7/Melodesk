@@ -989,6 +989,8 @@ export default function App() {
                     favoriteIds={favoriteIds}
                     themeColor={themeColor}
                     onPlayTrack={playTrack}
+                    onShufflePlay={handleShufflePlay}
+                    autoUpdateSmartPlaylists={config?.autoUpdateSmartPlaylists ?? true}
                     currentTrack={currentTrack}
                     configDoubleClickToPlay={config?.doubleClickToPlay ?? true}
                     onContextMenu={showContextMenu}
