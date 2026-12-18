@@ -1,6 +1,7 @@
 export type Page =
   | "home"
   | "library"
+  | "library-health"
   | "artists"
   | "albums"
   | "genres"
@@ -9,4 +10,4 @@ export type Page =
   | "details"
   | "settings";
 
-export type NavTab = Exclude<Page, "queue" | "details" | "settings">;
+export type NavTab = Exclude<Page, "queue" | "details" | "settings" | "library-health">;

@@ -27,6 +27,12 @@ const api: Api = {
   updateConfig: (config) => ipcRenderer.invoke("update-config", config),
   getLibraryFiles: () => ipcRenderer.invoke("get-library-files"),
   onLibraryUpdated: subscribe("library-updated"),
+  scanDuplicateFiles: () => ipcRenderer.invoke("scan-duplicate-files"),
+  cancelDuplicateScan: () => ipcRenderer.invoke("cancel-duplicate-scan"),
+  onDuplicateScanProgress: subscribe("duplicate-scan-progress"),
+  getUnavailablePlaylistEntries: () => ipcRenderer.invoke("get-unavailable-playlist-entries"),
+  removeUnavailablePlaylistEntries: (id, expected, indices) =>
+    ipcRenderer.invoke("remove-unavailable-playlist-entries", id, expected, indices),
   refreshLibrary: () => ipcRenderer.invoke("refresh-library"),
   fileExists: (filePath) => ipcRenderer.invoke("file-exists", filePath),
   takePendingNotifications: () => ipcRenderer.invoke("take-pending-notifications"),

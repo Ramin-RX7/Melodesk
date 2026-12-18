@@ -7,6 +7,7 @@ import crypto from "crypto";
 import type { PlaylistExportPathMode, SaveQueueResult } from "../../renderer/types";
 import { BUILT_IN_PLAYLIST_NAMES } from "../../types/playlist";
 import { UNDO_DURATION_MS, type PlaylistUndoResult } from "../../types/undo";
+import type { UnavailablePlaylist, UnavailableRemovalResult } from "../../types/libraryHealth";
 import { getCache } from "../services/cacheService";
 import { getConfig } from "../services/configService";
 import { getFavorites, setFavorite, setFavorites } from "../services/favoritesService";
@@ -436,6 +437,43 @@ const songNames = (paths: string[]): string[] => {
   return paths.map((p) => cache[hashPath(p)]?.metadata?.title || path.basename(p));
 };
 
+function libraryFolderAvailability() {
+  return getConfig().libraryPaths.map((root) => {
+    let online = false;
+    try {
+      online = fs.statSync(root, { throwIfNoEntry: false })?.isDirectory() ?? false;
+    } catch {
+      // An inaccessible folder is treated as offline as well.
+    }
+    return { root, online };
+  });
+}
+
+function unavailablePlaylists(): UnavailablePlaylist[] {
+  const cache = getCache();
+  const folders = libraryFolderAvailability();
+  return getAllPlaylists().flatMap(({ id, name, songs }) => {
+    const entries = songs.flatMap((file, index) => {
+      const offline = folders.some(({ root, online }) => !online && isSameOrInside(file, root));
+      return offline || !cache[hashPath(file)]?.isMedia ? [{ path: file, index, offline }] : [];
+    });
+    return entries.length ? [{ id, name, songs, entries }] : [];
+  });
+}
+
+function canRemoveUnavailable(file: string, folders: ReturnType<typeof libraryFolderAvailability>) {
+  if (getCache()[hashPath(file)]?.isMedia) return false;
+  const inside = folders.filter(({ root }) => isSameOrInside(file, root));
+  if (!inside.length) return true;
+  if (inside.some(({ online }) => !online)) return false;
+  try {
+    // A reconnected or newly restored file may still be waiting for the library scanner.
+    return !fs.statSync(file, { throwIfNoEntry: false })?.isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function setupPlaylistHandlers() {
   if (!fs.existsSync(PLAYLISTS_DIR)) {
     fs.mkdirSync(PLAYLISTS_DIR, { recursive: true });
@@ -443,6 +481,35 @@ export function setupPlaylistHandlers() {
   ipcMain.handle("get-playlists", () => {
     return getAllPlaylists();
   });
+  ipcMain.handle("get-unavailable-playlist-entries", () => unavailablePlaylists());
+  ipcMain.handle(
+    "remove-unavailable-playlist-entries",
+    ({ sender }, id: unknown, expected: unknown, indices: unknown): UnavailableRemovalResult => {
+      const playlist = findPlaylist(id);
+      if (!playlist || !Array.isArray(expected) || !sameSongs(playlist.songs, expected))
+        return "changed";
+      if (
+        !Array.isArray(indices) ||
+        !indices.length ||
+        indices.some(
+          (index) => !Number.isInteger(index) || index < 0 || index >= playlist.songs.length,
+        )
+      )
+        return "failed";
+      const removed = new Set<number>(indices);
+      const folders = libraryFolderAvailability();
+      if ([...removed].some((index) => !canRemoveUnavailable(playlist.songs[index], folders)))
+        return "changed";
+      return savePlaylistRemoval(
+        sender,
+        playlist,
+        playlist.songs.filter((_, index) => !removed.has(index)),
+        `Removed ${removed.size} unavailable ${removed.size === 1 ? "entry" : "entries"} from “${playlist.name}”.`,
+      )
+        ? "removed"
+        : "failed";
+    },
+  );
 
   ipcMain.handle("get-favorites", () => getFavorites());
   ipcMain.handle("set-favorite", (_event, filePath: unknown, favorited: unknown) => {

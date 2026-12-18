@@ -21,6 +21,9 @@ import { useEqualizer } from "../hooks/useEqualizer";
 import { useLibrary } from "../hooks/useLibrary";
 import { useKeyboardControls } from "../hooks/useKeyboardControls";
 import { LibraryView } from "./components/LibraryView";
+import { LibraryHealthView, initialHealthView } from "./components/LibraryHealth/LibraryHealthView";
+import { useDuplicateScan } from "../hooks/useDuplicateScan";
+import { usePlaylistHealth } from "../hooks/usePlaylistHealth";
 import { Navbar } from "./components/Navbar/Navbar";
 import { GroupedView } from "./components/GroupedView/GroupedView";
 import { DEFAULT_ARTIST_DETAIL, type ArtistDetailOptions } from "./components/GroupedView/types";
@@ -41,6 +44,7 @@ import { getTheme, DEFAULT_THEME_ID } from "./theme/themes";
 type Page =
   | "home"
   | "library"
+  | "library-health"
   | "artists"
   | "genres"
   | "albums"
@@ -52,7 +56,7 @@ type GroupSortBy = "alphabet" | "count";
 
 type NavSnapshot = {
   view: Page;
-  activeTab: Exclude<Page, "details" | "queue" | "settings">;
+  activeTab: Exclude<Page, "details" | "queue" | "settings" | "library-health">;
   selectedGroup: { type: "artist" | "album" | "genre"; name: string } | null;
   searchQuery: string;
   sortBy: GroupSortBy;
@@ -62,16 +66,17 @@ type NavSnapshot = {
   openPlaylistId: string | null;
   playlistsSearch: string;
   homeDetail: HomeDetailKey | null;
+  healthView: typeof initialHealthView;
   scrollTop: number;
 };
 
 export default function App() {
-  const [activeTab, setActiveTab] =
-    useState<Exclude<Page, "details" | "queue" | "settings">>("home");
+  const [activeTab, setActiveTab] = useState<NavSnapshot["activeTab"]>("home");
   const [view, setView] = useState<Page>("home");
   const [config, setConfig] = useState<UserConfig | null>(null);
   const [tree, setTree] = useState<FileItem[]>([]);
   const [allTracks, setAllTracks] = useState<FileItem[]>([]);
+  const [healthView, setHealthView] = useState(initialHealthView);
   const [selectedLibraryPath, setSelectedLibraryPath] = useState<string | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<{
     type: "artist" | "album" | "genre";
@@ -86,6 +91,8 @@ export default function App() {
   const [openLyricsOnDetails, setOpenLyricsOnDetails] = useState(false);
   const [isMini, setIsMini] = useState(false);
   const { toasts, showToast, dismissToast } = useToasts();
+  const duplicateScan = useDuplicateScan();
+  const playlistHealth = usePlaylistHealth(view === "library-health", allTracks, showToast);
   const { favoriteIds, setFavorite } = useFavorites(showToast);
   const currentLibrarySong =
     currentTrack && allTracks.find((track) => track.path === currentTrack.path);
@@ -486,6 +493,7 @@ export default function App() {
       openPlaylistId,
       playlistsSearch: playlistsGlobalSearch,
       homeDetail,
+      healthView,
       scrollTop: scrollContainerRef.current?.scrollTop ?? 0,
     };
     // Keep at most `limit` entries (careful: slice(-0) would keep everything).
@@ -497,7 +505,7 @@ export default function App() {
     setNavHistory((prev) => {
       if (prev.length === 0) {
         // No history: step out of the current sub-page instead.
-        if (view === "details") {
+        if (view === "details" || view === "library-health") {
           setView(activeTab);
         } else if (selectedGroup) {
           setSelectedGroup(null);
@@ -523,6 +531,7 @@ export default function App() {
       setOpenPlaylistId(snap.openPlaylistId);
       setPlaylistsGlobalSearch(snap.playlistsSearch);
       setHomeDetail(snap.homeDetail);
+      setHealthView(snap.healthView);
       pendingScrollRestoreRef.current = snap.scrollTop;
       return prev.slice(0, -1);
     });
@@ -591,7 +600,7 @@ export default function App() {
 
   const handleGlobalSearchNavigate = (target: GlobalSearchNavTarget) => {
     pushNav();
-    const tabName = target.tab as Exclude<Page, "details" | "queue" | "settings">;
+    const tabName = target.tab as NavSnapshot["activeTab"];
     setActiveTab(tabName);
     setView(tabName);
     setSelectedGroup(null);
@@ -758,7 +767,7 @@ export default function App() {
     }
   };
 
-  const handleTabChange = (tab: Exclude<Page, "details" | "queue" | "settings">) => {
+  const handleTabChange = (tab: NavSnapshot["activeTab"]) => {
     pushNav();
     setActiveTab(tab);
     setView(tab);
@@ -889,9 +898,47 @@ export default function App() {
                       setSelectedLibraryPath(path);
                     }}
                     onCloseFolder={handleGoBack}
+                    onOpenHealth={() => {
+                      pushNav();
+                      setView("library-health");
+                    }}
                     onScrollRef={handleScrollRef}
                     handleFileSelect={handleFileSelect}
                     onContextMenu={showContextMenu}
+                  />
+                );
+              }
+
+              if (view === "library-health") {
+                return (
+                  <LibraryHealthView
+                    tracks={allTracks}
+                    minimum={config?.minSongsForAlbum ?? 3}
+                    scanning={scanStatus.scanning}
+                    options={healthView}
+                    duplicates={duplicateScan}
+                    playlists={playlistHealth.playlists}
+                    playlistError={playlistHealth.error}
+                    onOptions={(next) => {
+                      if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
+                      setHealthView(next);
+                    }}
+                    onContextMenu={showContextMenu}
+                    onDetails={(track) => {
+                      pushNav();
+                      setDetailsTrack(track);
+                      setView("details");
+                    }}
+                    onArtwork={setCoverScope}
+                    onReveal={(file) => void window.api.showFileInFolder(file)}
+                    onOpenPlaylist={(id) => {
+                      pushNav();
+                      setActiveTab("playlists");
+                      setView("playlists");
+                      setOpenPlaylistId(id);
+                    }}
+                    onRemoveEntries={playlistHealth.remove}
+                    onScrollRef={handleScrollRef}
                   />
                 );
               }
@@ -996,7 +1043,7 @@ export default function App() {
                     onBack={handleGoBack}
                     onNavigate={(type, name) => {
                       pushNav();
-                      const tabName = `${type}s` as Exclude<Page, "details" | "queue" | "settings">;
+                      const tabName = `${type}s` as NavSnapshot["activeTab"];
                       setActiveTab(tabName);
                       setView(tabName);
                       setSearchQuery("");

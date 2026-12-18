@@ -14,6 +14,7 @@ export type LibraryViewProps = {
   onOpenFolder: (path: string) => void;
   /** Leaves the folder tree (same as Back). */
   onCloseFolder: () => void;
+  onOpenHealth?: () => void;
   onScrollRef?: (el: HTMLElement | null) => void;
   setConfig: (config: UserConfig) => void;
 

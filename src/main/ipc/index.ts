@@ -2,6 +2,7 @@ import { setupArtistHandlers } from "./artistHandlers";
 import { registerConfigHandlers } from "./configHandlers";
 import { registerCoverArtHandlers } from "./coverArtHandlers";
 import { registerLibraryHandlers } from "./libraryHandlers";
+import { registerLibraryHealthHandlers } from "./libraryHealthHandlers";
 import { registerLyricsHandlers } from "./lyricsHandlers";
 import { registerMenuHandlers } from "./menuHandlers";
 import { registerMetadataHandlers } from "./metadataHandlers";
@@ -23,6 +24,7 @@ export function registerIpcHandlers() {
   registerConfigHandlers();
   registerCoverArtHandlers();
   registerLibraryHandlers();
+  registerLibraryHealthHandlers();
   registerMenuHandlers();
   registerMetadataHandlers();
   registerLyricsHandlers();

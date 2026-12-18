@@ -21,7 +21,7 @@ const matchesSong = (track: FileItem, query: string) =>
     value?.toLowerCase().includes(query),
   );
 
-function getAlbumCounts(allTracks: FileItem[]) {
+export function getAlbumCounts(allTracks: FileItem[]) {
   const counts = new Map<string, number>();
   for (const track of allTracks) {
     const album = albumTitle(track);

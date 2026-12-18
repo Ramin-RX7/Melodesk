@@ -1,6 +1,12 @@
 import { Keybindings } from "../utils/keybindings";
 import type { TrackReplayGain } from "../utils/replayGain";
 import type { VolumeAnalysisRequest, VolumeAnalysisResult } from "../types/volumeAnalysis";
+import type {
+  DuplicateProgress,
+  DuplicateScanResult,
+  UnavailablePlaylist,
+  UnavailableRemovalResult,
+} from "../types/libraryHealth";
 
 export interface Appearance {
   /** Id of the selected built-in theme (the base palette). */
@@ -286,6 +292,15 @@ declare global {
       updateConfig: (config: Partial<UserConfig>) => Promise<UserConfig>;
       getLibraryFiles: () => Promise<FileItem[]>;
       onLibraryUpdated: (callback: (files: FileItem[]) => void) => () => void;
+      scanDuplicateFiles: () => Promise<DuplicateScanResult>;
+      cancelDuplicateScan: () => Promise<void>;
+      onDuplicateScanProgress: (callback: (progress: DuplicateProgress) => void) => () => void;
+      getUnavailablePlaylistEntries: () => Promise<UnavailablePlaylist[]>;
+      removeUnavailablePlaylistEntries: (
+        id: string,
+        expected: string[],
+        indices: number[],
+      ) => Promise<UnavailableRemovalResult>;
       refreshLibrary: () => Promise<void>;
       fileExists: (filePath: string) => Promise<boolean>;
       /** Notifications raised before the UI was listening (e.g. during startup). */

@@ -4,7 +4,10 @@ import { IoFolder, IoClose } from "react-icons/io5";
 import { colors } from "../theme/colors";
 import { LibraryViewProps } from "./LibraryView";
 
-type Props = Pick<LibraryViewProps, "config" | "themeColor" | "onOpenFolder" | "onScrollRef"> & {
+type Props = Pick<
+  LibraryViewProps,
+  "config" | "themeColor" | "onOpenFolder" | "onScrollRef" | "onOpenHealth"
+> & {
   handleAddFolder: () => void;
   handleRefreshLibrary: () => void;
   handleRemoveFolder: (e: React.MouseEvent, path: string) => void;
@@ -16,6 +19,7 @@ export function LibraryFoldersView({
   handleAddFolder,
   handleRefreshLibrary,
   onOpenFolder,
+  onOpenHealth,
   onScrollRef,
   handleRemoveFolder,
 }: Props) {
@@ -35,6 +39,21 @@ export function LibraryFoldersView({
         <h2 style={{ margin: 0 }}>Library Folders</h2>
 
         <div style={{ display: "flex", gap: "10px" }}>
+          {onOpenHealth && (
+            <button
+              onClick={onOpenHealth}
+              style={{
+                backgroundColor: colors.borderSubtle,
+                color: colors.textPrimary,
+                border: "none",
+                borderRadius: "20px",
+                padding: "10px 20px",
+                cursor: "pointer",
+              }}
+            >
+              Library Health
+            </button>
+          )}
           <button
             onClick={handleRefreshLibrary}
             style={{
