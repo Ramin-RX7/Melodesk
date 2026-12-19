@@ -19,6 +19,108 @@
   margin: 0;
 }
 
+.headerActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pinnedCard {
+  display: grid;
+  gap: 6px;
+  flex: 0 0 160px;
+  width: 160px;
+  min-width: 0;
+  text-align: left;
+  padding: 8px;
+  border: 1px solid var(--borderSubtle);
+  border-radius: 9px;
+  background: var(--bgElevated);
+  color: var(--textPrimary);
+  cursor: pointer;
+}
+
+.pinnedCard:hover {
+  background: var(--bgHover);
+}
+
+.pinnedCard strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinnedCover {
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.pinnedCard > span:last-child,
+.customEmpty {
+  color: var(--textSecondary);
+  font-size: 13px;
+}
+
+.customList {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.customItem {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--borderSubtle);
+}
+
+.customItem label,
+.customItem > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.customItem label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.customItem input {
+  accent-color: var(--theme-color);
+}
+
+.customItem button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 4px;
+}
+
+.customItem button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.customHeading {
+  margin: 5px 0;
+}
+.customEmpty {
+  margin: 4px 0;
+}
+.customFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .shuffleButton {
   background-color: var(--theme-color);
   color: var(--textPrimary);

@@ -5,10 +5,12 @@ import { UserConfig } from "../../renderer/types";
 import { DEFAULT_KEYBINDINGS } from "../../utils/keybindings";
 import { normalizeTransitionSettings } from "../../utils/playbackSettings";
 import { readJson, writeJson } from "./jsonStore";
+import { normalizeHomePreferences } from "../../types/homeLayout";
 
 const CONFIG_PATH = path.join(app.getPath("userData"), "config.json");
 
 const DEFAULT_CONFIG: UserConfig = {
+  ...normalizeHomePreferences({}),
   doubleClickToPlay: true,
   libraryPaths: [],
   minSongsForAlbum: 3,
@@ -37,6 +39,7 @@ export const getConfig = (): UserConfig => {
   return {
     ...DEFAULT_CONFIG,
     ...parsed,
+    ...normalizeHomePreferences(parsed),
     normalizeVolume: parsed.normalizeVolume === true,
     autoUpdateSmartPlaylists: parsed.autoUpdateSmartPlaylists !== false,
     ...normalizeTransitionSettings(parsed),
@@ -50,5 +53,5 @@ export const getConfig = (): UserConfig => {
 };
 
 export const saveConfig = (config: UserConfig) => {
-  writeJson(CONFIG_PATH, config, { pretty: true });
+  return writeJson(CONFIG_PATH, config, { pretty: true });
 };

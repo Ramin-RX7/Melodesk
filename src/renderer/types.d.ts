@@ -1,6 +1,7 @@
 import { Keybindings } from "../utils/keybindings";
 import type { TrackReplayGain } from "../utils/replayGain";
 import type { VolumeAnalysisRequest, VolumeAnalysisResult } from "../types/volumeAnalysis";
+import type { HomePreferences } from "../types/homeLayout";
 import type {
   SmartChoices,
   SmartDefinition,
@@ -21,7 +22,7 @@ export interface Appearance {
   colors: Record<string, string>;
 }
 
-export interface UserConfig {
+export interface UserConfig extends HomePreferences {
   doubleClickToPlay: boolean;
   libraryPaths: string[];
   minSongsForAlbum: number;

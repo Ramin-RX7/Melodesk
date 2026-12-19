@@ -1,13 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { IoShuffle, IoArrowBack } from "react-icons/io5";
+import { IoShuffle, IoArrowBack, IoOptionsOutline } from "react-icons/io5";
 
-import { FileItem, PlayRecord, UserConfig } from "../../types";
+import { FileItem, Playlist, PlayRecord, UserConfig } from "../../types";
+import {
+  DEFAULT_HOME_SECTIONS,
+  HOME_SECTION_LABELS,
+  type HomePreferences,
+  type HomeSectionId,
+} from "../../../types/homeLayout";
+import { builtInPlaylistCatalog } from "../../../utils/playlistCatalog";
 import { normalizeGenre } from "../../../utils/metadata";
 import { useArtistPictures } from "../../../hooks/useArtistPictures";
 import { SONG_CARD_HEIGHT, SongCard } from "../GroupedView/SongCard";
 import { GROUP_CARD_HEIGHT, GroupCard } from "../GroupedView/GroupCard";
 import { songRows, useSongSelection, type SongMenu } from "../../../hooks/useSongSelection";
 import { VirtualGrid } from "../VirtualGrid";
+import { PlaylistCover } from "../PlaylistCover";
+import { CustomizeHomeDialog } from "./CustomizeHomeDialog";
 import styles from "./HomeView.module.css";
 
 interface HomeViewProps {
@@ -25,6 +34,10 @@ interface HomeViewProps {
   detail: HomeDetailKey | null;
   onOpenDetail: (key: HomeDetailKey) => void;
   onCloseDetail: () => void;
+  favoriteIds?: readonly string[];
+  savedPlaylists?: Playlist[];
+  onSaveHome?: (changes: Partial<HomePreferences>) => void;
+  onOpenPlaylist?: (id: string) => void;
 }
 
 // Grid of a "Show all" page; only the rows on screen are rendered.
@@ -42,6 +55,8 @@ function FullGrid<T>(props: {
 const DEFAULT_PREVIEW_LIMIT = 10;
 const RECENT_FETCH_LIMIT = 200;
 const RECENT_MAX = 100;
+const noPlaylists: Playlist[] = [];
+const noPins: string[] = [];
 
 export type HomeDetailKey = "recent" | "most-played" | "popular-artists" | "never-played";
 type DetailKey = HomeDetailKey;
@@ -70,10 +85,17 @@ export function HomeView({
   detail,
   onOpenDetail,
   onCloseDetail,
+  favoriteIds,
+  savedPlaylists = noPlaylists,
+  onSaveHome,
+  onOpenPlaylist,
 }: HomeViewProps) {
   const previewLimit = Math.max(1, config?.homeItemLimit ?? DEFAULT_PREVIEW_LIMIT);
   const [playCounts, setPlayCounts] = useState<Record<string, number>>({});
   const [recentPlays, setRecentPlays] = useState<PlayRecord[]>([]);
+  const [customizing, setCustomizing] = useState(false);
+  const sections = config?.homeSections ?? DEFAULT_HOME_SECTIONS;
+  const pinIds = config?.pinnedPlaylistIds ?? noPins;
   const setDetail = (key: DetailKey | null) => (key ? onOpenDetail(key) : onCloseDetail());
   const { artistPictures } = useArtistPictures();
 
@@ -85,19 +107,29 @@ export function HomeView({
   );
 
   useEffect(() => {
+    let active = true;
+    let latest = 0;
     const load = async () => {
+      const request = ++latest;
       try {
         const [counts, recent] = await Promise.all([
           window.api.getPlayCounts(),
           window.api.getRecentPlays(RECENT_FETCH_LIMIT),
         ]);
-        setPlayCounts(counts);
-        setRecentPlays(recent);
+        if (active && request === latest) {
+          setPlayCounts(counts);
+          setRecentPlays(recent);
+        }
       } catch (error) {
         console.error("Failed to load tracker data:", error);
       }
     };
     load();
+    const unsubscribe = window.api.onSmartPlaylistHistoryChanged(load);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const mediaTracks = useMemo(() => allTracks.filter((t) => t.isMedia), [allTracks]);
@@ -109,6 +141,21 @@ export function HomeView({
     }
     return map;
   }, [mediaTracks]);
+  const tracksByPath = useMemo(
+    () => new Map(mediaTracks.map((track) => [track.path, track])),
+    [mediaTracks],
+  );
+  const pinnedPlaylists = useMemo(() => {
+    if (!pinIds.length) return noPlaylists;
+    const catalog = builtInPlaylistCatalog(hashToTrack, recentPlays, playCounts, favoriteIds);
+    const byId = new Map(
+      [...catalog, ...savedPlaylists].map((playlist) => [playlist.id, playlist]),
+    );
+    return pinIds.flatMap((id) => {
+      const playlist = byId.get(id);
+      return playlist ? [playlist] : [];
+    });
+  }, [favoriteIds, hashToTrack, pinIds, playCounts, recentPlays, savedPlaylists]);
 
   const recentlyPlayed = useMemo(() => {
     const result: FileItem[] = [];
@@ -365,106 +412,167 @@ export function HomeView({
     </section>
   );
 
+  const sectionViews: Record<HomeSectionId, React.ReactNode> = {
+    pinned: pinnedPlaylists.length > 0 && (
+      <section className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <h3 className={styles.sectionTitle}>{HOME_SECTION_LABELS.pinned}</h3>
+        </div>
+        <div className={styles.row}>
+          {pinnedPlaylists.map((playlist) => (
+            <button
+              type="button"
+              className={styles.pinnedCard}
+              key={playlist.id}
+              onClick={() => onOpenPlaylist?.(playlist.id)}
+            >
+              <span className={styles.pinnedCover}>
+                <PlaylistCover playlist={playlist} tracks={tracksByPath} themeColor={themeColor} />
+              </span>
+              <strong title={playlist.name}>{playlist.name}</strong>
+              <span>
+                {playlist.songs.length} {playlist.songs.length === 1 ? "song" : "songs"}
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+    ),
+    recent: renderSongRow(
+      recentlyPlayed,
+      "Nothing played yet. Start listening!",
+      "recent",
+      HOME_SECTION_LABELS.recent,
+    ),
+    "most-played": renderSongRow(
+      mostPlayed,
+      "No play history yet.",
+      "most-played",
+      HOME_SECTION_LABELS["most-played"],
+    ),
+    "popular-artists": (
+      <section className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <h3 className={styles.sectionTitle}>{HOME_SECTION_LABELS["popular-artists"]}</h3>
+          {popularArtists.length > previewLimit && (
+            <button className={styles.showAllButton} onClick={() => setDetail("popular-artists")}>
+              Show all
+            </button>
+          )}
+        </div>
+        {popularArtists.length === 0 ? (
+          <div className={styles.emptyState}>No artists in your library yet.</div>
+        ) : (
+          <div className={styles.row}>
+            {popularArtists.slice(0, previewLimit).map((artist) => (
+              <div className={styles.artistWrap} key={artist.name}>
+                {renderArtistCard(artist)}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    ),
+    "never-played": renderSongRow(
+      neverPlayed,
+      "Every song has been played. Nice!",
+      "never-played",
+      HOME_SECTION_LABELS["never-played"],
+    ),
+    statistics: (
+      <section className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <h3 className={styles.sectionTitle}>{HOME_SECTION_LABELS.statistics}</h3>
+        </div>
+        <div className={styles.statsGrid}>
+          <StatCard
+            label="Songs"
+            value={stats.songCount.toLocaleString()}
+            onClick={() => onNavigateTab("library")}
+          />
+          <StatCard
+            label="Artists"
+            value={stats.artistCount.toLocaleString()}
+            onClick={() => onNavigateTab("artists")}
+          />
+          <StatCard
+            label="Albums"
+            value={stats.albumCount.toLocaleString()}
+            onClick={() => onNavigateTab("albums")}
+          />
+          <StatCard
+            label="Genres"
+            value={stats.genreCount.toLocaleString()}
+            onClick={() => onNavigateTab("genres")}
+          />
+          <StatCard label="Total Plays" value={stats.totalPlays.toLocaleString()} />
+          <StatCard label="Listening Time" value={formatListeningTime(stats.listeningSeconds)} />
+          <StatCard
+            label="Never Played"
+            value={stats.neverPlayedCount.toLocaleString()}
+            onClick={stats.neverPlayedCount > 0 ? () => setDetail("never-played") : undefined}
+          />
+          <StatCard
+            label="Top Song"
+            value={stats.topSong ? stats.topSong.metadata?.title || stats.topSong.name : "—"}
+            sub={stats.topSong ? `${stats.topSongPlays.toLocaleString()} plays` : undefined}
+            onClick={stats.topSong ? () => setDetail("most-played") : undefined}
+          />
+          <StatCard
+            label="Top Artist"
+            value={stats.topArtist ? stats.topArtist.name : "—"}
+            sub={stats.topArtist ? `${stats.topArtist.plays.toLocaleString()} plays` : undefined}
+            onClick={stats.topArtist ? () => setDetail("popular-artists") : undefined}
+          />
+        </div>
+      </section>
+    ),
+  };
+  const visible = sections.filter(({ id, visible }) => visible && sectionViews[id]);
+
   return (
     <div className={styles.container}>
       <div className={styles.header}>
         <h2 className={styles.title}>Home</h2>
-        <button
-          className={styles.shuffleButton}
-          style={{ backgroundColor: themeColor }}
-          disabled={mediaTracks.length === 0}
-          onClick={() => handleShufflePlay(mediaTracks)}
-          title="Shuffle your whole library"
-        >
-          <IoShuffle /> Shuffle Play
-        </button>
+        <div className={styles.headerActions}>
+          {onSaveHome && config && (
+            <button
+              type="button"
+              className={styles.backButton}
+              onClick={() => setCustomizing(true)}
+            >
+              <IoOptionsOutline aria-hidden /> Customize Home
+            </button>
+          )}
+          <button
+            className={styles.shuffleButton}
+            style={{ backgroundColor: themeColor }}
+            disabled={mediaTracks.length === 0}
+            onClick={() => handleShufflePlay(mediaTracks)}
+            title="Shuffle your whole library"
+          >
+            <IoShuffle /> Shuffle Play
+          </button>
+        </div>
       </div>
 
       <div className={styles.scrollArea} ref={scrollAreaRef}>
-        {renderSongRow(
-          recentlyPlayed,
-          "Nothing played yet. Start listening!",
-          "recent",
-          "Recently Played",
+        {visible.map(({ id }) => (
+          <React.Fragment key={id}>{sectionViews[id]}</React.Fragment>
+        ))}
+        {!visible.length && (
+          <p className={styles.emptyState}>Choose what to show in Customize Home.</p>
         )}
-        {renderSongRow(mostPlayed, "No play history yet.", "most-played", "Most Played")}
-
-        <section className={styles.section}>
-          <div className={styles.sectionHeader}>
-            <h3 className={styles.sectionTitle}>Most Popular Artists</h3>
-            {popularArtists.length > previewLimit && (
-              <button className={styles.showAllButton} onClick={() => setDetail("popular-artists")}>
-                Show all
-              </button>
-            )}
-          </div>
-          {popularArtists.length === 0 ? (
-            <div className={styles.emptyState}>No artists in your library yet.</div>
-          ) : (
-            <div className={styles.row}>
-              {popularArtists.slice(0, previewLimit).map((artist) => (
-                <div className={styles.artistWrap} key={artist.name}>
-                  {renderArtistCard(artist)}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {renderSongRow(
-          neverPlayed,
-          "Every song has been played. Nice!",
-          "never-played",
-          "Never Played",
-        )}
-
-        <section className={styles.section}>
-          <div className={styles.sectionHeader}>
-            <h3 className={styles.sectionTitle}>Statistics</h3>
-          </div>
-          <div className={styles.statsGrid}>
-            <StatCard
-              label="Songs"
-              value={stats.songCount.toLocaleString()}
-              onClick={() => onNavigateTab("library")}
-            />
-            <StatCard
-              label="Artists"
-              value={stats.artistCount.toLocaleString()}
-              onClick={() => onNavigateTab("artists")}
-            />
-            <StatCard
-              label="Albums"
-              value={stats.albumCount.toLocaleString()}
-              onClick={() => onNavigateTab("albums")}
-            />
-            <StatCard
-              label="Genres"
-              value={stats.genreCount.toLocaleString()}
-              onClick={() => onNavigateTab("genres")}
-            />
-            <StatCard label="Total Plays" value={stats.totalPlays.toLocaleString()} />
-            <StatCard label="Listening Time" value={formatListeningTime(stats.listeningSeconds)} />
-            <StatCard
-              label="Never Played"
-              value={stats.neverPlayedCount.toLocaleString()}
-              onClick={stats.neverPlayedCount > 0 ? () => setDetail("never-played") : undefined}
-            />
-            <StatCard
-              label="Top Song"
-              value={stats.topSong ? stats.topSong.metadata?.title || stats.topSong.name : "—"}
-              sub={stats.topSong ? `${stats.topSongPlays.toLocaleString()} plays` : undefined}
-              onClick={stats.topSong ? () => setDetail("most-played") : undefined}
-            />
-            <StatCard
-              label="Top Artist"
-              value={stats.topArtist ? stats.topArtist.name : "—"}
-              sub={stats.topArtist ? `${stats.topArtist.plays.toLocaleString()} plays` : undefined}
-              onClick={stats.topArtist ? () => setDetail("popular-artists") : undefined}
-            />
-          </div>
-        </section>
       </div>
+      {customizing && onSaveHome && (
+        <CustomizeHomeDialog
+          sections={sections}
+          pinIds={pinIds}
+          playlists={pinnedPlaylists}
+          onChange={onSaveHome}
+          onClose={() => setCustomizing(false)}
+        />
+      )}
     </div>
   );
 }

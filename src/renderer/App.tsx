@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import { HomeDetailKey, HomeView } from "./components/HomeView/HomeView";
+import type { HomePreferences } from "../types/homeLayout";
+import { usePinnedPlaylists } from "../hooks/usePinnedPlaylists";
 import { PlaylistView } from "./components/PlaylistView";
 import { PlaylistNameDialog } from "./components/PlaylistNameDialog";
 import { CoverArtDialog } from "./components/CoverArtDialog";
@@ -74,6 +76,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavSnapshot["activeTab"]>("home");
   const [view, setView] = useState<Page>("home");
   const [config, setConfig] = useState<UserConfig | null>(null);
+  const savedPlaylistsForPins = usePinnedPlaylists(!!config?.pinnedPlaylistIds.length);
+  const homeWrite = useRef({ layout: 0, pins: 0 });
   const [tree, setTree] = useState<FileItem[]>([]);
   const [allTracks, setAllTracks] = useState<FileItem[]>([]);
   const [healthView, setHealthView] = useState(initialHealthView);
@@ -561,6 +565,40 @@ export default function App() {
 
   const handlePlaylistClose = () => handleGoBack();
 
+  const saveHomePreferences = async (changes: Partial<HomePreferences>) => {
+    if (!config) return;
+    const layoutWrite = changes.homeSections && ++homeWrite.current.layout;
+    const pinWrite = changes.pinnedPlaylistIds && ++homeWrite.current.pins;
+    setConfig((current) => current && { ...current, ...changes });
+    try {
+      await window.api.updateConfig(changes);
+    } catch (error) {
+      console.error("Couldn’t save Home preferences:", error);
+      const saved = await window.api.getConfig().catch(() => config);
+      const restoreLayout = layoutWrite === homeWrite.current.layout;
+      const restorePins = pinWrite === homeWrite.current.pins;
+      if (restoreLayout || restorePins) {
+        setConfig(
+          (current) =>
+            current && {
+              ...current,
+              ...(restoreLayout && { homeSections: saved.homeSections }),
+              ...(restorePins && { pinnedPlaylistIds: saved.pinnedPlaylistIds }),
+            },
+        );
+        showToast({ level: "error", message: "Couldn’t save Home preferences. Try again." });
+      }
+    }
+  };
+
+  const togglePlaylistPin = (id: string) => {
+    if (!config) return;
+    const pins = config.pinnedPlaylistIds;
+    void saveHomePreferences({
+      pinnedPlaylistIds: pins.includes(id) ? pins.filter((pin) => pin !== id) : [...pins, id],
+    });
+  };
+
   const openQueuePlaylistDialog = () => {
     if (activeQueue.length) {
       setQueuePlaylistDraft({
@@ -862,6 +900,12 @@ export default function App() {
                     currentTrack={currentTrack}
                     themeColor={themeColor}
                     config={config}
+                    favoriteIds={favoriteIds}
+                    savedPlaylists={savedPlaylistsForPins}
+                    onSaveHome={saveHomePreferences}
+                    onOpenPlaylist={(playlistId) =>
+                      handleGlobalSearchNavigate({ tab: "playlists", playlistId, query: "" })
+                    }
                     handleFileSelect={handleFileSelect}
                     handleShufflePlay={handleShufflePlay}
                     onContextMenu={showContextMenu}
@@ -997,8 +1041,20 @@ export default function App() {
                     selectedPlaylistId={openPlaylistId}
                     onPlaylistSelect={handlePlaylistSelect}
                     onPlaylistClose={handlePlaylistClose}
+                    pinnedPlaylistIds={config?.pinnedPlaylistIds}
+                    onTogglePin={config ? togglePlaylistPin : undefined}
                     onPlaylistDeleted={(id) => {
                       if (openPlaylistId === id) setOpenPlaylistId(null);
+                      homeWrite.current.pins++;
+                      setConfig(
+                        (current) =>
+                          current && {
+                            ...current,
+                            pinnedPlaylistIds: current.pinnedPlaylistIds.filter(
+                              (pin) => pin !== id,
+                            ),
+                          },
+                      );
                     }}
                     onScrollRef={handleScrollRef}
                     initialSearch={playlistsGlobalSearch}

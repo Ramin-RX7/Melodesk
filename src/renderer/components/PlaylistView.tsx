@@ -1,6 +1,10 @@
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { ConfirmOptions, FileItem, Playlist, PlayRecord } from "../types";
-import { BUILT_IN_PLAYLIST_NAMES } from "../../types/playlist";
+import {
+  builtInPlaylistCatalog,
+  BUILT_IN_HISTORY_LIMIT,
+  FAVORITES_ID,
+} from "../../utils/playlistCatalog";
 import { formatArtists } from "../../utils/metadata";
 import {
   IoArrowBack,
@@ -12,9 +16,8 @@ import {
   IoPencil,
   IoCheckmark,
   IoClose,
-  IoTime,
-  IoFlame,
-  IoHeart,
+  IoPin,
+  IoPinOutline,
   IoCopyOutline,
   IoDownloadOutline,
   IoShareOutline,
@@ -24,32 +27,10 @@ import { colors } from "../theme/colors";
 import { useSongSelection, type SongMenu } from "../../hooks/useSongSelection";
 import { VirtualGrid } from "./VirtualGrid";
 import { PlaylistNameDialog } from "./PlaylistNameDialog";
+import { PlaylistCover } from "./PlaylistCover";
 const SmartPlaylistEditor = lazy(() => import("./SmartPlaylistEditor"));
 
-const RECENTLY_PLAYED_ID = "__recently_played__";
-const MOST_PLAYED_ID = "__most_played__";
-const FAVORITES_ID = "__favorites__";
-const FIXED_PLAYLIST_LIMIT = 100;
-const builtInPlaylists = [
-  {
-    id: RECENTLY_PLAYED_ID,
-    name: BUILT_IN_PLAYLIST_NAMES[RECENTLY_PLAYED_ID],
-    description: "Your most recently played songs • updates automatically",
-    icon: IoTime,
-  },
-  {
-    id: MOST_PLAYED_ID,
-    name: BUILT_IN_PLAYLIST_NAMES[MOST_PLAYED_ID],
-    description: "The songs you play the most • updates automatically",
-    icon: IoFlame,
-  },
-  {
-    id: FAVORITES_ID,
-    name: BUILT_IN_PLAYLIST_NAMES[FAVORITES_ID],
-    description: "Songs you’ve added to Favorites",
-    icon: IoHeart,
-  },
-] as const;
+const noPins: string[] = [];
 
 const transferButtonStyle: React.CSSProperties = {
   backgroundColor: "transparent",
@@ -78,6 +59,8 @@ interface PlaylistViewProps {
   onPlaylistSelect: (id: string) => void;
   onPlaylistClose: () => void;
   onPlaylistDeleted?: (id: string) => void;
+  pinnedPlaylistIds?: readonly string[];
+  onTogglePin?: (id: string) => void;
   onScrollRef?: (el: HTMLElement | null) => void;
   initialSearch?: string;
   /** Asks the user in the app's dialog; resolves to the chosen button's index. */
@@ -98,6 +81,8 @@ export function PlaylistView({
   onPlaylistSelect,
   onPlaylistClose,
   onPlaylistDeleted,
+  pinnedPlaylistIds = noPins,
+  onTogglePin,
   onScrollRef,
   initialSearch,
   confirm,
@@ -118,44 +103,10 @@ export function PlaylistView({
   const pathToTrack = useMemo(() => new Map(allTracks.map((t) => [t.path, t])), [allTracks]);
 
   // Built-in lists resolve stable song IDs to the tracks currently in the library.
-  const fixedPlaylists = useMemo<Playlist[]>(() => {
-    const now = new Date().toISOString();
-
-    const recentPaths: string[] = [];
-    const seen = new Set<string>();
-    for (const rec of recentPlays) {
-      if (seen.has(rec.hash)) continue;
-      const track = hashToTrack.get(rec.hash);
-      if (!track) continue;
-      seen.add(rec.hash);
-      recentPaths.push(track.path);
-      if (recentPaths.length >= FIXED_PLAYLIST_LIMIT) break;
-    }
-
-    const mostPaths = Object.entries(playCounts)
-      .filter(([hash]) => hashToTrack.has(hash))
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, FIXED_PLAYLIST_LIMIT)
-      .map(([hash]) => hashToTrack.get(hash)!.path);
-
-    const songs = {
-      [RECENTLY_PLAYED_ID]: recentPaths,
-      [MOST_PLAYED_ID]: mostPaths,
-      [FAVORITES_ID]: (favoriteIds ?? []).flatMap((id) => {
-        const track = hashToTrack.get(id);
-        return track ? [track.path] : [];
-      }),
-    };
-    return builtInPlaylists.map(({ id, name, description }) => ({
-      id,
-      name,
-      description,
-      songs: songs[id],
-      isFixed: true,
-      createdAt: now,
-      updatedAt: now,
-    }));
-  }, [recentPlays, playCounts, favoriteIds, hashToTrack]);
+  const fixedPlaylists = useMemo(
+    () => builtInPlaylistCatalog(hashToTrack, recentPlays, playCounts, favoriteIds),
+    [recentPlays, playCounts, favoriteIds, hashToTrack],
+  );
 
   const allPlaylists = useMemo(
     () => [...fixedPlaylists, ...playlists],
@@ -196,7 +147,12 @@ export function PlaylistView({
     loadPlaylists();
     loadTrackerData();
     // Reload when a playlist changes elsewhere (e.g. songs added from a right-click menu).
-    return window.api.onPlaylistsChanged(loadPlaylists);
+    const unsubscribePlaylists = window.api.onPlaylistsChanged(loadPlaylists);
+    const unsubscribeHistory = window.api.onSmartPlaylistHistoryChanged(loadTrackerData);
+    return () => {
+      unsubscribePlaylists();
+      unsubscribeHistory();
+    };
   }, []);
 
   useEffect(() => {
@@ -228,7 +184,7 @@ export function PlaylistView({
     try {
       const [counts, recent] = await Promise.all([
         window.api.getPlayCounts(),
-        window.api.getRecentPlays(FIXED_PLAYLIST_LIMIT * 2),
+        window.api.getRecentPlays(BUILT_IN_HISTORY_LIMIT * 2),
       ]);
       setPlayCounts(counts);
       setRecentPlays(recent);
@@ -291,10 +247,8 @@ export function PlaylistView({
     if (answer === 0) {
       try {
         await window.api.deletePlaylist(id);
-        setPlaylists(playlists.filter((p) => p.id !== id));
-        if (selectedPlaylistId === id) {
-          onPlaylistDeleted?.(id);
-        }
+        setPlaylists((current) => current.filter((p) => p.id !== id));
+        onPlaylistDeleted?.(id);
       } catch (error) {
         console.error("Failed to delete playlist:", error);
       }
@@ -391,71 +345,6 @@ export function PlaylistView({
   const handleCancelDescription = () => {
     setEditDescription(selectedPlaylist?.description ?? "");
     setIsEditingDescription(false);
-  };
-
-  const fixedIcon = (playlist: Playlist): React.ReactNode => {
-    const icon = builtInPlaylists.find(({ id }) => id === playlist.id)?.icon;
-    const Icon = icon ?? IoMusicalNote;
-    return <Icon style={{ fontSize: "50px", color: icon ? themeColor : colors.textIcon }} />;
-  };
-
-  // Helper to render 2x2 grid of covers
-  const renderGridCover = (playlist: Playlist) => {
-    const tracks = playlist.songs
-      .map((path) => pathToTrack.get(path))
-      .filter(Boolean) as FileItem[];
-    const covers = tracks.map((t) => t.metadata?.picture).filter(Boolean) as string[];
-    const uniqueCovers = Array.from(new Set(covers)).slice(0, 4);
-
-    if (uniqueCovers.length === 0) {
-      return (
-        <div
-          style={{
-            width: "100%",
-            height: "100%",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: colors.borderSubtle,
-          }}
-        >
-          {fixedIcon(playlist)}
-        </div>
-      );
-    }
-
-    if (uniqueCovers.length < 4) {
-      return (
-        <img
-          loading="lazy"
-          decoding="async"
-          src={`media://${encodeURIComponent(uniqueCovers[0])}`}
-          style={{ width: "100%", height: "100%", objectFit: "cover" }}
-        />
-      );
-    }
-
-    return (
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gridTemplateRows: "1fr 1fr",
-          width: "100%",
-          height: "100%",
-        }}
-      >
-        {uniqueCovers.map((pic, i) => (
-          <img
-            loading="lazy"
-            decoding="async"
-            key={i}
-            src={`media://${encodeURIComponent(pic)}`}
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
-        ))}
-      </div>
-    );
   };
 
   // originalIndex is the song's position in the saved playlist, which can also hold songs that
@@ -555,7 +444,11 @@ export function PlaylistView({
               boxShadow: `0 4px 15px ${colors.overlay50}`,
             }}
           >
-            {renderGridCover(selectedPlaylist)}
+            <PlaylistCover
+              playlist={selectedPlaylist}
+              tracks={pathToTrack}
+              themeColor={themeColor}
+            />
           </div>
           <div
             style={{
@@ -709,6 +602,24 @@ export function PlaylistView({
               >
                 Play
               </button>
+              {onTogglePin && (
+                <button
+                  type="button"
+                  style={transferButtonStyle}
+                  aria-pressed={pinnedPlaylistIds.includes(selectedPlaylist.id)}
+                  onClick={() => onTogglePin(selectedPlaylist.id)}
+                >
+                  {pinnedPlaylistIds.includes(selectedPlaylist.id) ? (
+                    <>
+                      <IoPin aria-hidden /> Unpin from Home
+                    </>
+                  ) : (
+                    <>
+                      <IoPinOutline aria-hidden /> Pin to Home
+                    </>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!tracks.length || isTransferring}
@@ -1379,7 +1290,7 @@ export function PlaylistView({
                   boxShadow: `0 4px 10px ${colors.overlay30}`,
                 }}
               >
-                {renderGridCover(playlist)}
+                <PlaylistCover playlist={playlist} tracks={pathToTrack} themeColor={themeColor} />
               </div>
               <div
                 style={{
@@ -1403,6 +1314,42 @@ export function PlaylistView({
               <div style={{ fontSize: "12px", color: colors.textDim }}>
                 {playlist.songs.length} songs
               </div>
+              {onTogglePin && (
+                <button
+                  type="button"
+                  aria-label={`${pinnedPlaylistIds.includes(playlist.id) ? "Unpin" : "Pin"} ${playlist.name} ${pinnedPlaylistIds.includes(playlist.id) ? "from" : "to"} Home`}
+                  aria-pressed={pinnedPlaylistIds.includes(playlist.id)}
+                  title={
+                    pinnedPlaylistIds.includes(playlist.id) ? "Unpin from Home" : "Pin to Home"
+                  }
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onTogglePin(playlist.id);
+                  }}
+                  style={{
+                    position: "absolute",
+                    top: 10,
+                    left: 10,
+                    width: 30,
+                    height: 30,
+                    borderRadius: "50%",
+                    border: `1px solid ${colors.borderSubtle}`,
+                    background: colors.bgElevated,
+                    color: pinnedPlaylistIds.includes(playlist.id)
+                      ? themeColor
+                      : colors.textPrimary,
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                  }}
+                >
+                  {pinnedPlaylistIds.includes(playlist.id) ? (
+                    <IoPin aria-hidden />
+                  ) : (
+                    <IoPinOutline aria-hidden />
+                  )}
+                </button>
+              )}
               {!playlist.isFixed && (
                 <button
                   onClick={(e) => handleDeletePlaylist(playlist.id, e)}

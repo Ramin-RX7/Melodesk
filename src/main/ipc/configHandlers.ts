@@ -6,6 +6,7 @@ import { setupWatcher } from "../services/library/libraryWatcher";
 import { UserConfig } from "../../renderer/types";
 import { normalizeTransitionSettings } from "../../utils/playbackSettings";
 import { smartPlaylistChanged } from "../services/smartPlaylistEvents";
+import { normalizeHomePreferences } from "../../types/homeLayout";
 
 export function registerConfigHandlers() {
   ipcMain.handle("get-config", () => {
@@ -15,6 +16,7 @@ export function registerConfigHandlers() {
   ipcMain.handle("update-config", async (_event, partialConfig: Partial<UserConfig>) => {
     const currentConfig = getConfig();
     const newConfig = { ...currentConfig, ...partialConfig };
+    Object.assign(newConfig, normalizeHomePreferences(newConfig));
     newConfig.normalizeVolume = newConfig.normalizeVolume === true;
     newConfig.autoUpdateSmartPlaylists = newConfig.autoUpdateSmartPlaylists !== false;
     if (partialConfig.gaplessPlayback === true) newConfig.crossfadeSeconds = 0;
@@ -25,7 +27,11 @@ export function registerConfigHandlers() {
       newConfig.gaplessPlayback = false;
     }
     Object.assign(newConfig, normalizeTransitionSettings(newConfig));
-    saveConfig(newConfig);
+    if (
+      !saveConfig(newConfig) &&
+      (partialConfig.homeSections !== undefined || partialConfig.pinnedPlaylistIds !== undefined)
+    )
+      throw new Error("Couldn’t save Home preferences.");
     if (newConfig.autoUpdateSmartPlaylists !== currentConfig.autoUpdateSmartPlaylists)
       smartPlaylistChanged("settings");
 

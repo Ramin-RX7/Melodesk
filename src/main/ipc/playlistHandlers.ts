@@ -21,7 +21,7 @@ import { BUILT_IN_PLAYLIST_NAMES } from "../../types/playlist";
 import { UNDO_DURATION_MS, type PlaylistUndoResult } from "../../types/undo";
 import type { UnavailablePlaylist, UnavailableRemovalResult } from "../../types/libraryHealth";
 import { getCache } from "../services/cacheService";
-import { getConfig } from "../services/configService";
+import { getConfig, saveConfig } from "../services/configService";
 import { getFavorites, setFavorite, setFavorites } from "../services/favoritesService";
 import { askUser } from "../services/confirmService";
 import { hashPath } from "../services/hashUtil";
@@ -970,10 +970,18 @@ export function setupPlaylistHandlers() {
       }
       fs.rmSync(`${filePath}.bak`, { force: true });
       expireRemoval(id);
+      const config = getConfig();
+      if (config.pinnedPlaylistIds.includes(id)) {
+        saveConfig({
+          ...config,
+          pinnedPlaylistIds: config.pinnedPlaylistIds.filter((pin) => pin !== id),
+        });
+      }
       broadcastPlaylistsChanged();
       smartPlaylistChanged("playlists");
     } catch (error) {
       console.error("Failed to delete playlist:", error);
+      throw error;
     }
   });
 
