@@ -1,3 +1,4 @@
+import { tagFormat } from "../../../utils/mediaFormats";
 import fs from "fs";
 import path from "path";
 
@@ -60,6 +61,7 @@ const buildTree = async (dirPath: string, cache: CacheMap): Promise<FileItem[]> 
           item.children = await buildTree(fullPath, cache);
         } else if (isMedia) {
           const hash = hashPath(fullPath);
+          if (tagFormat(fullPath) === "mp4" && !cache[hash]) return { ...item, isMedia: false };
           return cache[hash] ? { ...cache[hash], name: entry.name } : { ...item, hash };
         }
         return item;
@@ -118,6 +120,7 @@ const readMediaFile = async (fullPath: string, stats: fs.Stats): Promise<FileIte
 
 const isUnchanged = (cached: FileItem | undefined, stats: fs.Stats): cached is FileItem =>
   !!cached &&
+  (tagFormat(cached.path) !== "mp4" || cached.metadata?.hasVideo !== undefined) &&
   cached.mtime === stats.mtimeMs &&
   (!cached.metadata || cached.metadata.replayGain !== undefined) &&
   (!cached.metadata || cached.metadata.hasSyncedLyrics !== undefined) &&
@@ -157,6 +160,10 @@ export const scanLibrary = async (
       reused++;
     } else {
       const item = await readMediaFile(fullPath, stats);
+      if (tagFormat(fullPath) === "mp4" && !item.metadata) {
+        delete previous[hash];
+        continue;
+      }
       previous[hash] = item;
       results.push(item);
     }

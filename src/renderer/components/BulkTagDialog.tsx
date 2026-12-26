@@ -20,7 +20,7 @@ const labels = {
 };
 
 const messages = {
-  unsupported: "Only MP3 files can be edited.",
+  unsupported: "Only MP3 and MP4 files can be edited.",
   unavailable: "The file is unavailable or outside the library.",
   "read-failed": "Couldn’t read this file’s tags.",
   saved: "Saved",

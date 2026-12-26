@@ -1,3 +1,5 @@
+import { tagFormat } from "../../utils/mediaFormats";
+import { replaceMp4Tags } from "./mp4Tags";
 import fs from "fs/promises";
 import path from "path";
 import type {
@@ -8,10 +10,11 @@ import type {
 } from "../../types/bulkTags";
 import { bulkTagChanges, normalizeBulkTagEdits } from "../../utils/bulkTags";
 import { hashPath } from "./hashUtil";
-import { findLibraryMp3 } from "./library/findLibraryMp3";
+import { findEditableTrack } from "./library/findEditableTrack";
 import { updateLibrary } from "./library/libraryUpdater";
-import { readMp3Tags } from "./metadataService";
-import { fileRevision, replaceMp3Tag, serializeTagWrite, withMp3Frame } from "./mp3Lyrics";
+import { readEditableTags } from "./metadataService";
+import { fileRevision, serializeTagWrite } from "./tagWrites";
+import { replaceMp3Tag, withMp3Frame } from "./mp3Lyrics";
 
 const frames: Record<BulkTagField, readonly [string, string, string]> = {
   artist: ["TP1", "TPE1", "TPE1"],
@@ -65,14 +68,14 @@ function rewriteTags(original: Buffer, changes: ReturnType<typeof bulkTagChanges
 }
 
 async function readTrack(file: string): Promise<BulkTagTrack> {
-  if (path.extname(file).toLowerCase() !== ".mp3") return { path: file, status: "unsupported" };
+  if (!tagFormat(file)) return { path: file, status: "unsupported" };
   try {
-    const track = await findLibraryMp3(file);
+    const track = await findEditableTrack(file);
     if (!track) return { path: file, status: "unavailable" };
     const stat = await fs.lstat(track.path, { bigint: true });
     if (!stat.isFile()) return { path: file, status: "unavailable" };
     const revision = fileRevision(stat);
-    const values = await readMp3Tags(track.path);
+    const values = await readEditableTags(track.path);
     if (!values) return { path: file, status: "unsupported" };
     if (revision !== fileRevision(await fs.lstat(track.path, { bigint: true })))
       return { path: file, status: "unavailable" };
@@ -116,7 +119,7 @@ export async function saveBulkTags(
     const { path: file, revision } = target;
     let status: BulkTagResult["status"];
     try {
-      const track = await findLibraryMp3(file);
+      const track = await findEditableTrack(file);
       if (!track || typeof revision !== "string") {
         results.push({ path: file, status: "changed" });
         continue;
@@ -126,15 +129,24 @@ export async function saveBulkTags(
         if (current.status !== "ready" || current.revision !== revision) return "changed";
         const changes = bulkTagChanges(current.values, edits);
         if (!changes.length) return "unchanged";
-        const result = await replaceMp3Tag(
-          track.path,
-          revision,
-          (original) => rewriteTags(original, changes),
-          async (_metadata, staged) => {
-            const values = await readMp3Tags(staged);
-            return !!values && changes.every(({ field, after }) => (values[field] ?? "") === after);
-          },
-        );
+        const result =
+          tagFormat(track.path) === "mp4"
+            ? await replaceMp4Tags(
+                track.path,
+                revision,
+                Object.fromEntries(changes.map(({ field, after }) => [field, after])),
+              )
+            : await replaceMp3Tag(
+                track.path,
+                revision,
+                (original) => rewriteTags(original, changes),
+                async (_metadata, staged) => {
+                  const values = await readEditableTags(staged);
+                  return (
+                    !!values && changes.every(({ field, after }) => (values[field] ?? "") === after)
+                  );
+                },
+              );
         if (result.status === "saved") saved.push(track.path);
         return result.status;
       });

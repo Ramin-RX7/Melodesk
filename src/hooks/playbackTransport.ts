@@ -23,6 +23,8 @@ const events = [
   "timeupdate",
   "seeked",
   "loadedmetadata",
+  "loadeddata",
+  "resize",
   "emptied",
   "loadstart",
   "play",
@@ -41,15 +43,15 @@ const setGain = (param: AudioParam, value: number, now: number) => {
 
 export class PlaybackTransport {
   readonly events = new EventTarget();
-  private primary?: HTMLAudioElement;
-  private secondary?: HTMLAudioElement;
-  private observed = new Set<HTMLAudioElement>();
+  private primary?: HTMLMediaElement;
+  private secondary?: HTMLMediaElement;
+  private observed = new Set<HTMLMediaElement>();
   private volume = 1;
   private normalizeVolume = false;
-  private streamGains = new WeakMap<HTMLAudioElement, number>();
+  private streamGains = new WeakMap<HTMLMediaElement, number>();
   private next?: NextTrack;
-  private preload?: { element: HTMLAudioElement; starting: boolean };
-  private retiring?: { element: HTMLAudioElement; timer: ReturnType<typeof setTimeout> };
+  private preload?: { element: HTMLMediaElement; starting: boolean };
+  private retiring?: { element: HTMLMediaElement; timer: ReturnType<typeof setTimeout> };
   private buffered?: BufferedTrack;
   private scheduled?: BufferedTrack;
   private nextDecode?: AbortController;
@@ -60,9 +62,9 @@ export class PlaybackTransport {
   private fadeTimer?: ReturnType<typeof setTimeout>;
   private deferredEnd = false;
 
-  constructor(private audioRef: RefObject<HTMLAudioElement | null>) {}
+  constructor(private audioRef: RefObject<HTMLMediaElement | null>) {}
 
-  bind(element: HTMLAudioElement) {
+  bind(element: HTMLMediaElement) {
     this.primary = element;
     this.audioRef.current = element;
     this.observe(element);
@@ -122,7 +124,7 @@ export class PlaybackTransport {
     this.events.dispatchEvent(new Event(type));
   }
 
-  private observe(element: HTMLAudioElement) {
+  private observe(element: HTMLMediaElement) {
     if (this.observed.has(element)) return;
     this.observed.add(element);
     events.forEach((event) => element.addEventListener(event, this.forward));
@@ -317,7 +319,7 @@ export class PlaybackTransport {
     }
   }
 
-  private setStreamGain(element: HTMLAudioElement, replayGain: number, smooth = false) {
+  private setStreamGain(element: HTMLMediaElement, replayGain: number, smooth = false) {
     if ((this.streamGains.get(element) ?? 1) === replayGain) return;
     this.streamGains.set(element, replayGain);
     if (!this.normalizeVolume || !this.graph) return;
@@ -384,7 +386,8 @@ export class PlaybackTransport {
         this.prepareBuffer(next, this.buffered);
     } else if (next.fadeSeconds && !this.preload && !this.retiring && this.primary) {
       if (!this.secondary) {
-        this.secondary = document.createElement("audio");
+        this.secondary = document.createElement("video");
+        this.secondary.setAttribute("playsinline", "");
         this.secondary.crossOrigin = "anonymous";
         this.observe(this.secondary);
       }
@@ -414,7 +417,7 @@ export class PlaybackTransport {
     }
   }
 
-  private releaseStream(element: HTMLAudioElement) {
+  private releaseStream(element: HTMLMediaElement) {
     element.pause();
     element.removeAttribute("src");
     element.load();

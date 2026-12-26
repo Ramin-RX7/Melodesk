@@ -1,3 +1,4 @@
+import { VideoBadge } from "../VideoArtwork";
 import { IoMusicalNote } from "react-icons/io5";
 import { FileItem } from "../../../renderer/types";
 import { formatArtists } from "../../../utils/metadata";
@@ -40,7 +41,7 @@ export function SongCard({
             : `1px solid ${colors.borderSubtle}`,
       }}
     >
-      <div className={styles.songImage}>
+      <div className={styles.songImage} style={{ position: "relative" }}>
         {song.metadata?.picture ? (
           <img
             loading="lazy"
@@ -51,6 +52,7 @@ export function SongCard({
         ) : (
           <IoMusicalNote style={{ color: colors.textIcon }} />
         )}
+        {song.metadata?.hasVideo && <VideoBadge />}
       </div>
 
       <div

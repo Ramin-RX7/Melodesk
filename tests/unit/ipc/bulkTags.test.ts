@@ -25,8 +25,8 @@ it("updates each selected MP3 once, keeps other frames, and refreshes the cache 
   const outsideBefore = await fs.readFile(outside);
   const { readLyricsMetadata, readSongMetadata } =
     await import("../../../src/main/services/metadataService");
-  const { fileRevision, replaceMp3SyncedLyrics } =
-    await import("../../../src/main/services/mp3Lyrics");
+  const { fileRevision } = await import("../../../src/main/services/tagWrites");
+  const { replaceMp3SyncedLyrics } = await import("../../../src/main/services/mp3Lyrics");
   const lines = [{ atMs: 100, text: "First line" }];
   const synced = await replaceMp3SyncedLyrics(
     first,

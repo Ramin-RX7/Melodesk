@@ -124,6 +124,8 @@ export interface FileItem {
     bpm?: number;
     lyrics?: string;
     hasSyncedLyrics?: boolean;
+    hasVideo?: boolean;
+    streamCodecs?: string[];
     /** Null records that the file's tags were read and contain no track ReplayGain. */
     replayGain?: TrackReplayGain | null;
   };
@@ -145,7 +147,7 @@ export interface AppNotification {
   playlistUndo?: import("../types/undo").PlaylistUndo;
 }
 
-/** Tag changes written to an MP3 file (write-metadata). */
+/** Tag changes written to an editable media file (write-metadata). */
 export interface TagEdits {
   title?: string;
   artist?: string;

@@ -1,3 +1,4 @@
+import { VideoArtwork } from "./VideoArtwork";
 import React from "react";
 import { useAudioTime } from "../../hooks/useAudioTime";
 import type { PlaybackTransport } from "../../hooks/playbackTransport";
@@ -23,12 +24,13 @@ import {
 } from "react-icons/io5";
 
 interface PlaybackBarProps {
+  hidden?: boolean;
   isPlaying: boolean;
   analyzingVolume?: boolean;
   onTogglePlay: () => void;
   currentTrack?: FileItem;
   /** The player's <audio> element; the bar reads the playback position from it. */
-  audioRef: React.RefObject<HTMLAudioElement | null>;
+  audioRef: React.RefObject<HTMLMediaElement | null>;
   transport?: PlaybackTransport;
   duration: number;
   onSeek: (time: number) => void;
@@ -54,7 +56,11 @@ interface PlaybackBarProps {
   onContextMenu?: (e: React.MouseEvent, song: FileItem) => void;
 }
 
+export const PLAYBACK_BAR_HEIGHT = 100;
+export const PLAYBACK_FADE_MS = 150;
+
 export const PlaybackBar: React.FC<PlaybackBarProps> = ({
+  hidden = false,
   isPlaying,
   analyzingVolume,
   onTogglePlay,
@@ -147,20 +153,55 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
         bottom: 0,
         left: 0,
         right: 0,
-        height: "100px",
+        height: PLAYBACK_BAR_HEIGHT,
         backgroundColor: colors.bgInput,
         borderTop: `1px solid ${colors.borderSubtle}`,
-        display: "flex",
-        flexDirection: "column",
-        padding: "0 20px",
+        display: "grid",
+        gridTemplateColumns: `${PLAYBACK_BAR_HEIGHT}px minmax(0, 1fr)`,
+        gridTemplateRows: "auto minmax(0, 1fr)",
+        columnGap: "12px",
+        paddingRight: "20px",
         color: colors.textPrimary,
         zIndex: 1000,
+        opacity: hidden ? 0 : 1,
+        visibility: hidden ? "hidden" : "visible",
+        pointerEvents: hidden ? "none" : undefined,
+        transition: hidden
+          ? `opacity ${PLAYBACK_FADE_MS}ms ease-out, visibility 0s linear ${PLAYBACK_FADE_MS}ms`
+          : "none",
       }}
     >
+      <div
+        onClick={onShowDetails}
+        onContextMenu={handleContextMenu}
+        style={{
+          position: "relative",
+          gridColumn: 1,
+          gridRow: "1 / 3",
+          width: "100%",
+          height: "100%",
+          backgroundColor: colors.bgControl,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+          cursor: "pointer",
+        }}
+      >
+        {currentTrack?.metadata?.picture ? (
+          <img
+            src={`media://${encodeURIComponent(currentTrack.metadata.picture)}`}
+            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+          />
+        ) : (
+          <IoMusicalNote style={{ fontSize: "24px", color: colors.textIcon }} />
+        )}
+        <VideoArtwork path={currentTrack?.path} />
+      </div>
       {/* Progress Bar Section */}
       <div
         style={{
-          width: "100%",
+          minWidth: 0,
           display: "flex",
           alignItems: "center",
           gap: "10px",
@@ -168,7 +209,12 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
         }}
       >
         <span
-          style={{ fontSize: "11px", color: colors.textDim, width: "45px", textAlign: "right" }}
+          style={{
+            fontSize: "11px",
+            color: colors.textDim,
+            minWidth: "32px",
+            fontVariantNumeric: "tabular-nums",
+          }}
         >
           {formatTime(localTime)}
         </span>
@@ -213,6 +259,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
           }}
           style={{
             flex: 1,
+            minWidth: 0,
             cursor: "pointer",
             accentColor: themeColor,
             height: "4px",
@@ -228,7 +275,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          flex: 1,
+          minWidth: 0,
           minHeight: 0,
         }}
       >
@@ -237,30 +284,6 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
           onContextMenu={handleContextMenu}
           style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "12px" }}
         >
-          <div
-            onClick={onShowDetails}
-            style={{
-              width: "48px",
-              height: "48px",
-              backgroundColor: colors.bgControl,
-              borderRadius: "4px",
-              flexShrink: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              overflow: "hidden",
-              cursor: "pointer",
-            }}
-          >
-            {currentTrack?.metadata?.picture ? (
-              <img
-                src={`media://${encodeURIComponent(currentTrack.metadata.picture)}`}
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-            ) : (
-              <IoMusicalNote style={{ fontSize: "24px", color: colors.textIcon }} />
-            )}
-          </div>
           <div style={{ minWidth: 0 }}>
             {/* <div style={{ fontSize: "11px", color: "#888", marginBottom: "2px", display: "flex", alignItems: "center", gap: "4px" }}>
               Play Now
@@ -387,13 +410,22 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
         <div
           style={{
             flex: 1,
+            minWidth: 0,
             display: "flex",
             justifyContent: "flex-end",
             gap: "15px",
             alignItems: "center",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", width: "150px" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              width: "clamp(70px, 13vw, 150px)",
+              minWidth: 0,
+            }}
+          >
             <span
               style={{
                 color: colors.textDim,
@@ -428,6 +460,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({
               onKeyUp={(e) => onVolumeCommit(Number(e.currentTarget.value))}
               style={{
                 flex: 1,
+                minWidth: 0,
                 cursor: "pointer",
                 accentColor: themeColor,
                 height: "4px",

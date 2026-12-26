@@ -1,4 +1,7 @@
+import { tagFormat } from "../../utils/mediaFormats";
 import { ipcMain } from "electron";
+import { replaceMp4Tags } from "../services/mp4Tags";
+import { findEditableTrack } from "../services/library/findEditableTrack";
 import fs from "fs/promises";
 import path from "path";
 
@@ -9,7 +12,8 @@ import { importEsm } from "../services/esmImport";
 import { readLyricsMetadata, readSongMetadata } from "../services/metadataService";
 import { getCache } from "../services/cacheService";
 import { hashPath } from "../services/hashUtil";
-import { fileRevision, replaceMp3Details, serializeTagWrite } from "../services/mp3Lyrics";
+import { fileRevision, serializeTagWrite } from "../services/tagWrites";
+import { replaceMp3Details } from "../services/mp3Lyrics";
 import { getBulkTagTracks, saveBulkTags } from "../services/bulkTags";
 
 // A library song keeps its id after being moved, so it's taken from the cache when known.
@@ -38,6 +42,7 @@ export function registerMetadataHandlers() {
         metadata,
       };
     } catch (err) {
+      if (tagFormat(filePath) === "mp4") return null;
       console.error(`Failed to parse metadata for ${filePath}:`, err);
       return {
         name: path.basename(filePath),
@@ -54,18 +59,41 @@ export function registerMetadataHandlers() {
     default: { update: (tags: TagEdits, file: string) => true | Error };
   } | null = null;
 
-  // Tags are only written to MP3 files of the library (node-id3 only handles ID3 tags).
+  // Resolve the writer from the cached path before touching the file.
   ipcMain.handle("write-metadata", async (_event, filePath: string, tags: TagEdits) => {
     const track = typeof filePath === "string" ? getCache()[hashPath(filePath)] : undefined;
-    if (typeof filePath !== "string" || path.extname(filePath).toLowerCase() !== ".mp3" || !track) {
+    if (
+      typeof filePath !== "string" ||
+      !tagFormat(filePath) ||
+      !track ||
+      tagFormat(track.path) !== tagFormat(filePath)
+    ) {
       console.error(
-        `Refused to write tags to a file that isn't an MP3 in the library: ${filePath}`,
+        `Refused to write tags to a file that isn't editable in the library: ${filePath}`,
       );
       return false;
     }
     try {
       return await serializeTagWrite(track.path, async () => {
         const revision = fileRevision(await fs.lstat(track.path, { bigint: true }));
+        if (tagFormat(track.path) === "mp4") {
+          if (!(await findEditableTrack(track.path))) return false;
+          const original = await readSongMetadata(track.path);
+          const display = {
+            title: original.title ?? "",
+            artist: original.artists?.join(", ") || original.artist || "",
+            album: original.album ?? "",
+            genre: original.genre?.join(", ") ?? "",
+            year: original.year?.toString() ?? "",
+          };
+          const changed: TagEdits = {};
+          for (const field of Object.keys(display) as (keyof TagEdits)[]) {
+            const value = tags[field];
+            if (value !== undefined && value !== display[field]) changed[field] = value;
+          }
+          if (!Object.keys(changed).length) return true;
+          return (await replaceMp4Tags(track.path, revision, changed)).status === "saved";
+        }
         const lyrics = await readLyricsMetadata(track.path);
         if (lyrics.hasSyncedLyrics && lyrics.isMp3) {
           return (await replaceMp3Details(track.path, revision, tags)).status === "saved";
@@ -74,7 +102,7 @@ export function registerMetadataHandlers() {
         return nodeId3Module!.default.update(tags, track.path) === true;
       });
     } catch (error) {
-      console.error("Failed to write metadata (node-id3 might not be installed):", error);
+      console.error("Failed to write metadata:", error);
       return false;
     }
   });

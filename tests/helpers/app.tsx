@@ -44,7 +44,7 @@ export const renderApp = async ({
   await waitFor(() => expect(fake.getLibraryFiles).toHaveBeenCalled());
   // Startup is done once the first page is shown.
   await screen.findByRole("heading", { name: library.length > 0 ? "Home" : "Library Folders" });
-  const audio = document.querySelector("audio")!;
+  const audio = document.querySelector("video")!;
   return { user, api: fake, audio, ...view };
 };
 

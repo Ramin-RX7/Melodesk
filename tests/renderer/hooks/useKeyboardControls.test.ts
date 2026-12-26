@@ -169,3 +169,23 @@ describe("useKeyboardControls", () => {
     expect(h.goBack).not.toHaveBeenCalled();
   });
 });
+
+it("allows rebinding video fullscreen without taking over text entry or audio playback", () => {
+  const toggleVideoFullscreen = vi.fn();
+  const { rerender } = renderHook(
+    ({ active }) =>
+      useKeyboardControls({
+        ...h,
+        toggleVideoFullscreen: active ? toggleVideoFullscreen : undefined,
+        keybindings: { ...DEFAULT_KEYBINDINGS, toggleVideoFullscreen: [{ code: "KeyV" }] },
+      }),
+    { initialProps: { active: false } },
+  );
+  expect(press("KeyV").defaultPrevented).toBe(false);
+  rerender({ active: true });
+  press("KeyF");
+  press("KeyV", {}, input());
+  expect(toggleVideoFullscreen).not.toHaveBeenCalled();
+  press("KeyV", {}, input("range"));
+  expect(toggleVideoFullscreen).toHaveBeenCalledOnce();
+});

@@ -70,7 +70,7 @@ export function connectPlaybackStream(graph: EqGraph, element: HTMLMediaElement)
  * it is applied before the MediaElementAudioSourceNode.
  */
 export function useEqualizer(
-  audioRef: React.RefObject<HTMLAudioElement | null>,
+  audioRef: React.RefObject<HTMLMediaElement | null>,
   config: UserConfig | null,
 ) {
   const enabled = !!config?.equalizerEnabled;

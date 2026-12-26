@@ -1,6 +1,7 @@
 import path from "path";
 import { contentHash } from "./artCacheService";
-import { replaceMp3Tag, UnsupportedTag, withMp3Frame } from "./mp3Lyrics";
+import { UnsupportedTag } from "./tagWrites";
+import { replaceMp3Tag, withMp3Frame } from "./mp3Lyrics";
 
 export type CoverImage = { bytes: Buffer; mime: "image/png" | "image/jpeg" };
 

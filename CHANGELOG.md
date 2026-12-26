@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- A small camera badge identifies music videos on track covers in the library, search, playlists and queue.
+
+- Double-click a video or press F to toggle fullscreen. Change the key in Keyboard Shortcuts.
+
+- Play MP4 tracks with audio in the library, watch video in the cover area or fullscreen, and edit tags, artwork and lyrics on supported MP4 files.
+- Find music videos by filename or tags in search and browse them on album and artist pages. Fullscreen video fills the screen and reveals playback controls when you move the pointer to the bottom.
+
 - Lyrics now prefer synced matches in one view. Switch off Follow song to scroll freely during playback.
 
 - Pin playlists to Home and customize the visibility and order of Home sections.

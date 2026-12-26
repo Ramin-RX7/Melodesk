@@ -1,3 +1,4 @@
+import { VideoBadge } from "../VideoArtwork";
 import { useState } from "react";
 import { IoMusicalNote, IoTrash } from "react-icons/io5";
 import { formatArtists } from "../../../utils/metadata";
@@ -59,6 +60,7 @@ export function QueueItem({
 
       <div
         style={{
+          position: "relative",
           width: "40px",
           height: "40px",
           backgroundColor: colors.borderSubtle,
@@ -84,6 +86,7 @@ export function QueueItem({
         ) : (
           <IoMusicalNote style={{ color: colors.textIcon }} />
         )}
+        {track.metadata?.hasVideo && <VideoBadge compact />}
       </div>
 
       <div style={{ flex: 1, minWidth: 0 }}>

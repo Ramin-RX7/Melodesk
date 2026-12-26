@@ -18,6 +18,7 @@ export type KeyboardActionId =
   | "seekForward"
   | "seekBackward"
   | "goBack"
+  | "toggleVideoFullscreen"
   | "focusSearch";
 
 /** All bindings for every action. Each action may have multiple bindings. */
@@ -30,6 +31,7 @@ export const DEFAULT_KEYBINDINGS: Keybindings = {
   seekForward: [{ code: "ArrowRight" }],
   seekBackward: [{ code: "ArrowLeft" }],
   goBack: [{ code: "Escape" }],
+  toggleVideoFullscreen: [{ code: "KeyF" }],
   focusSearch: [{ code: "KeyF", ctrl: true }],
 };
 
@@ -54,6 +56,11 @@ export const KEYBOARD_ACTIONS: {
   { id: "seekForward", label: "Seek forward", description: "Jump forward in the current song" },
   { id: "seekBackward", label: "Seek backward", description: "Jump backward in the current song" },
   { id: "goBack", label: "Go back", description: "Return to the previous view" },
+  {
+    id: "toggleVideoFullscreen",
+    label: "Video fullscreen",
+    description: "Enter or exit fullscreen for the current video",
+  },
   { id: "focusSearch", label: "Focus search", description: "Focus the library search box" },
 ];
 

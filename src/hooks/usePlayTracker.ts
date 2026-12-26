@@ -22,7 +22,7 @@ const BEGINNING_THRESHOLD = 1.0;
  * service behind window.api.recordPlay.
  */
 export function usePlayTracker(
-  audioRef: RefObject<HTMLAudioElement | null>,
+  audioRef: RefObject<HTMLMediaElement | null>,
   currentTrack: FileItem | null,
   thresholdPercent: number,
   transport?: PlaybackTransport,

@@ -1,3 +1,4 @@
+import { VideoBadge } from "./VideoArtwork";
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { ConfirmOptions, FileItem, Playlist, PlayRecord } from "../types";
 import {
@@ -895,6 +896,7 @@ export function PlaylistView({
                 </div>
                 <div
                   style={{
+                    position: "relative",
                     width: "40px",
                     height: "40px",
                     backgroundColor: colors.borderSubtle,
@@ -923,6 +925,7 @@ export function PlaylistView({
                       <IoMusicalNote color={colors.textIcon} />
                     </div>
                   )}
+                  {track.metadata?.hasVideo && <VideoBadge compact />}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div

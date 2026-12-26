@@ -6,7 +6,7 @@ const SAVE_INTERVAL_MS = 10_000;
 // Saves the playback position into the session (so it can be restored on the next launch):
 // every few seconds while playing, on pause, and when the window closes.
 export function usePlaybackPositionSaver(
-  audioRef: RefObject<HTMLAudioElement | null>,
+  audioRef: RefObject<HTMLMediaElement | null>,
   enabled: boolean,
   transport?: PlaybackTransport,
 ) {

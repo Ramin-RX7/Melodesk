@@ -1,3 +1,5 @@
+import { VideoArtwork } from "./VideoArtwork";
+import { tagFormat } from "../../utils/mediaFormats";
 import React, { useState, useEffect } from "react";
 import { AppNotification, FileItem, Playlist } from "../types";
 import {
@@ -39,8 +41,11 @@ export function SongDetailsView({
   lyricsPlayback,
   notify,
 }: SongDetailsViewProps) {
-  const mp3Only = () =>
-    notify({ level: "info", message: "Editing tags is only supported for MP3 files for now." });
+  const unsupportedFormat = () =>
+    notify({
+      level: "info",
+      message: "Editing tags is only supported for MP3 and MP4 files for now.",
+    });
   const [isEditing, setIsEditing] = useState(false);
   const [showPlaylistModal, setShowPlaylistModal] = useState(false);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -56,7 +61,7 @@ export function SongDetailsView({
     year: "",
   });
 
-  const isMp3 = currentTrack.name.toLowerCase().endsWith(".mp3");
+  const editable = !!tagFormat(currentTrack.path);
 
   useEffect(() => {
     if (isEditing) {
@@ -87,8 +92,8 @@ export function SongDetailsView({
   }, [showPlaylistModal]);
 
   const handleSave = async () => {
-    if (!isMp3) {
-      mp3Only();
+    if (!editable) {
+      unsupportedFormat();
       return;
     }
 
@@ -196,20 +201,20 @@ export function SongDetailsView({
           </button>
           {!isEditing && (
             <button
-              onClick={() => (isMp3 ? setIsEditing(true) : mp3Only())}
+              onClick={() => (editable ? setIsEditing(true) : unsupportedFormat())}
               style={{
                 background: "none",
                 border: `1px solid ${colors.textFaint}`,
                 color: colors.textTertiary,
                 padding: "8px 16px",
                 borderRadius: "20px",
-                cursor: isMp3 ? "pointer" : "not-allowed",
+                cursor: editable ? "pointer" : "not-allowed",
                 display: "flex",
                 alignItems: "center",
                 gap: "5px",
-                opacity: isMp3 ? 1 : 0.5,
+                opacity: editable ? 1 : 0.5,
               }}
-              title={isMp3 ? "" : "Only MP3 files can be edited"}
+              title={editable ? "" : "Only MP3 and MP4 files can be edited"}
             >
               <IoCreate /> Edit Tags
             </button>
@@ -262,6 +267,7 @@ export function SongDetailsView({
             ) : (
               <IoMusicalNotes style={{ color: colors.textIcon }} />
             )}
+            <VideoArtwork path={currentTrack.path} />
           </div>
         </div>
 
@@ -295,6 +301,7 @@ export function SongDetailsView({
                     type="text"
                     value={formData.title}
                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+
                     style={{
                       width: "100%",
                       padding: "10px",
@@ -719,7 +726,7 @@ export function SongDetailsView({
                 </button>
                 {/* {!isEditing && (
                   <button 
-                    onClick={() => isMp3 ? setIsEditing(true) : mp3Only()}
+                    onClick={() => editable ? setIsEditing(true) : unsupportedFormat()}
                     style={{ 
                       backgroundColor: "#222", 
                       border: "1px solid #444", 
@@ -731,7 +738,7 @@ export function SongDetailsView({
                       alignItems: "center", 
                       gap: "8px" 
                     }}
-                    title={isMp3 ? "" : "Only MP3 files can be edited"}
+                    title={editable ? "" : "Only MP3 and MP4 files can be edited"}
                   >
                     <IoCreate /> Edit Tags
                   </button>

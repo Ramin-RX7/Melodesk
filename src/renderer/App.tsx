@@ -1,3 +1,4 @@
+import { VideoContext, VideoArtwork } from "./components/VideoArtwork";
 import React, { useEffect, useRef, useState } from "react";
 
 import { HomeDetailKey, HomeView } from "./components/HomeView/HomeView";
@@ -10,7 +11,7 @@ import { BulkTagDialog } from "./components/BulkTagDialog";
 import type { SongSelection } from "../hooks/useSongSelection";
 import { SettingsView } from "./components/SettingsView";
 import { SongDetailsView } from "./components/SongDetailsView";
-import { PlaybackBar } from "./components/PlaybackBar";
+import { PlaybackBar, PLAYBACK_BAR_HEIGHT, PLAYBACK_FADE_MS } from "./components/PlaybackBar";
 import { TitleBar } from "./components/TitleBar/TitleBar";
 import { MiniPlayer } from "./components/MiniPlayer/MiniPlayer";
 import { QueueView } from "./components/Queue/QueueView";
@@ -277,24 +278,6 @@ export default function App() {
   // Record plays once enough of a song has actually been listened to
   usePlayTracker(audioRef, currentTrack, config?.playCountThresholdPercent ?? 50, transport);
 
-  // Keyboard Controls
-  useKeyboardControls({
-    togglePlay,
-    togglePlayFromSpace,
-    handleNext,
-    handlePrevious,
-    seekForward,
-    seekBackward,
-    goBack: () => handleGoBackRef.current(),
-    focusSearch: () => {
-      const input = searchInputRef.current;
-      if (!input) return;
-      input.focus();
-      input.select();
-    },
-    keybindings: config?.keybindings,
-  });
-
   useEffect(() => {
     // Add global styles to remove margins
     const style = document.createElement("style");
@@ -492,7 +475,8 @@ export default function App() {
       searchQuery,
       sortBy,
       sortDescending,
-      artistDetail: view === "artists" && selectedGroup ? artistDetail : undefined,
+      artistDetail:
+        (view === "artists" || view === "albums") && selectedGroup ? artistDetail : undefined,
       selectedLibraryPath,
       openPlaylistId,
       playlistsSearch: playlistsGlobalSearch,
@@ -827,6 +811,102 @@ export default function App() {
     }
   };
 
+  const videoPath = currentTrack?.metadata?.hasVideo ? currentTrack.path : undefined;
+  const fullscreen = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [barVisible, setBarVisible] = useState(false);
+  const hideBarTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelBarHide = React.useCallback(() => {
+    clearTimeout(hideBarTimer.current);
+    hideBarTimer.current = undefined;
+  }, []);
+  const revealBar = () => {
+    cancelBarHide();
+    setBarVisible(true);
+  };
+  const hideBarSoon = () => {
+    if (hideBarTimer.current !== undefined) return;
+    hideBarTimer.current = setTimeout(() => {
+      hideBarTimer.current = undefined;
+      setBarVisible(false);
+    }, 2000 - PLAYBACK_FADE_MS);
+  };
+  useEffect(() => {
+    if (!expanded) setBarVisible(false);
+    return cancelBarHide;
+  }, [expanded, cancelBarHide]);
+  useEffect(() => {
+    const changed = () => setExpanded(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
+  useEffect(() => {
+    if (
+      !videoPath &&
+      document.fullscreenElement &&
+      document.fullscreenElement === fullscreen.current
+    )
+      void document.exitFullscreen();
+    if (!videoPath) return;
+    const check = () => {
+      const element = audioRef.current;
+      if (element instanceof HTMLVideoElement && !element.videoWidth && element.readyState >= 2) {
+        showToast({
+          level: "info",
+          message: "Video unavailable. Playing the soundtrack with cover art.",
+        });
+        if (document.fullscreenElement === fullscreen.current && document.fullscreenElement)
+          void document.exitFullscreen();
+      }
+    };
+    transport.events.addEventListener("playing", check);
+    if (transport.path === videoPath.replace(/\\/g, "/") && !transport.paused) check();
+    return () => transport.events.removeEventListener("playing", check);
+  }, [videoPath, transport, audioRef, showToast]);
+  const closeVideo = React.useCallback(() => {
+    if (document.fullscreenElement && document.fullscreenElement === fullscreen.current)
+      void document.exitFullscreen();
+  }, []);
+  const videoSource = React.useMemo(
+    () => ({
+      path: videoPath,
+      element: audioRef,
+      transport,
+      expanded,
+      expand: () => {
+        if (expanded) return closeVideo();
+        if (
+          !(audioRef.current instanceof HTMLVideoElement) ||
+          !audioRef.current.videoWidth ||
+          audioRef.current.readyState < 2
+        )
+          return;
+        void fullscreen.current
+          ?.requestFullscreen()
+          .catch(() => showToast({ level: "error", message: "Could not enter fullscreen." }));
+      },
+    }),
+    [videoPath, audioRef, transport, showToast, expanded, closeVideo],
+  );
+  // Keyboard Controls
+  useKeyboardControls({
+    toggleVideoFullscreen: videoPath ? videoSource.expand : undefined,
+    togglePlay,
+    togglePlayFromSpace,
+    handleNext,
+    handlePrevious,
+    seekForward,
+    seekBackward,
+    goBack: () => handleGoBackRef.current(),
+    focusSearch: () => {
+      const input = searchInputRef.current;
+      if (!input) return;
+      input.focus();
+      input.select();
+    },
+    keybindings: config?.keybindings,
+  });
+
   return (
     <div
       onDragOver={(e) => e.preventDefault()}
@@ -841,377 +921,426 @@ export default function App() {
         overflow: "hidden",
       }}
     >
-      {isMini ? (
-        <MiniPlayer
-          currentTrack={currentTrack || undefined}
-          isPlaying={isPlaying}
-          analyzingVolume={analyzingVolume}
-          onTogglePlay={togglePlay}
-          onNext={handleNext}
-          onPrevious={handlePrevious}
-          onExitMini={exitMini}
-          themeColor={themeColor}
-        />
-      ) : (
-        <>
-          <TitleBar
-            onEnterMini={enterMini}
-            themeColor={themeColor}
-            scanStatus={scanStatus}
-            onScanIndicatorClick={() => handleTabChange("library")}
-          />
-          {view !== "details" && (
-            <Navbar
-              activeTab={activeTab}
-              themeColor={themeColor}
-              onTabChange={handleTabChange}
-              onQueueClick={toggleQueue}
-              onSettingsClick={() => {
-                pushNav();
-                setView("settings");
-              }}
-              allTracks={allTracks}
-              config={config}
-              onPlaySong={(song) => playNextAndPlay(song)}
-              onSongContextMenu={showContextMenu}
-              onGroupContextMenu={showGroupContextMenu}
-              onGlobalSearchNavigate={handleGlobalSearchNavigate}
-              canGoBack={navHistory.length > 0}
-              onGoBack={handleGoBack}
-              searchInputRef={searchInputRef}
-            />
-          )}
-
-          <main
-            style={{
-              flex: 1,
-              minHeight: 0,
-              overflow: "hidden",
-              display: "flex",
-              flexDirection: "column",
-              position: "relative",
-            }}
-          >
-            {(() => {
-              if (view === "home") {
-                return (
-                  <HomeView
-                    allTracks={allTracks}
-                    currentTrack={currentTrack}
-                    themeColor={themeColor}
-                    config={config}
-                    favoriteIds={favoriteIds}
-                    savedPlaylists={savedPlaylistsForPins}
-                    onSaveHome={saveHomePreferences}
-                    onOpenPlaylist={(playlistId) =>
-                      handleGlobalSearchNavigate({ tab: "playlists", playlistId, query: "" })
-                    }
-                    handleFileSelect={handleFileSelect}
-                    handleShufflePlay={handleShufflePlay}
-                    onContextMenu={showContextMenu}
-                    onScrollRef={handleScrollRef}
-                    onSelectArtist={(name) => {
-                      pushNav();
-                      setActiveTab("artists");
-                      setView("artists");
-                      setSearchQuery("");
-                      setSelectedGroup({ type: "artist", name });
-                    }}
-                    onNavigateTab={handleTabChange}
-                    detail={homeDetail}
-                    onOpenDetail={(key) => {
-                      pushNav();
-                      setHomeDetail(key);
-                    }}
-                    onCloseDetail={handleGoBack}
-                  />
-                );
-              }
-
-              if (view === "library") {
-                return (
-                  <LibraryView
-                    selectedLibraryPath={selectedLibraryPath}
-                    tree={tree}
-                    config={config}
-                    setConfig={setConfig}
-                    themeColor={themeColor}
-                    setSelectedLibraryPath={setSelectedLibraryPath}
-                    onOpenFolder={(path) => {
-                      pushNav();
-                      setSelectedLibraryPath(path);
-                    }}
-                    onCloseFolder={handleGoBack}
-                    onOpenHealth={() => {
-                      pushNav();
-                      setView("library-health");
-                    }}
-                    onScrollRef={handleScrollRef}
-                    handleFileSelect={handleFileSelect}
-                    onContextMenu={showContextMenu}
-                  />
-                );
-              }
-
-              if (view === "library-health") {
-                return (
-                  <LibraryHealthView
-                    tracks={allTracks}
-                    minimum={config?.minSongsForAlbum ?? 3}
-                    scanning={scanStatus.scanning}
-                    options={healthView}
-                    duplicates={duplicateScan}
-                    playlists={playlistHealth.playlists}
-                    playlistError={playlistHealth.error}
-                    onOptions={(next) => {
-                      if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
-                      setHealthView(next);
-                    }}
-                    onContextMenu={showContextMenu}
-                    onDetails={(track) => {
-                      pushNav();
-                      setDetailsTrack(track);
-                      setView("details");
-                    }}
-                    onArtwork={setCoverScope}
-                    onReveal={(file) => void window.api.showFileInFolder(file)}
-                    onOpenPlaylist={(id) => {
-                      pushNav();
-                      setActiveTab("playlists");
-                      setView("playlists");
-                      setOpenPlaylistId(id);
-                    }}
-                    onRemoveEntries={playlistHealth.remove}
-                    onScrollRef={handleScrollRef}
-                  />
-                );
-              }
-
-              if (view === "artists" || view === "albums" || view === "genres") {
-                const groupedType =
-                  view === "artists" ? "artist" : view === "albums" ? "album" : "genre";
-
-                return (
-                  <GroupedView
-                    type={groupedType}
-                    allTracks={allTracks}
-                    selectedGroup={selectedGroup}
-                    searchQuery={searchQuery}
-                    sortBy={sortBy}
-                    sortDescending={sortDescending}
-                    artistDetail={artistDetail}
-                    onArtistDetailChange={(options) => {
-                      if (options.view !== artistDetail.view && scrollContainerRef.current) {
-                        scrollContainerRef.current.scrollTop = 0;
-                      }
-                      setArtistDetail(options);
-                    }}
-                    currentTrack={currentTrack}
-                    config={config}
-                    themeColor={themeColor}
-                    onGroupSelect={handleGroupSelect}
-                    onGoBack={handleGoBack}
-                    onScrollRef={handleScrollRef}
-                    setSearchQuery={setSearchQuery}
-                    setSortBy={setSortBy}
-                    setSortDescending={setSortDescending}
-                    normalizeGenre={normalizeGenre}
-                    handleFileSelect={handleFileSelect}
-                    handleShufflePlay={handleShufflePlay}
-                    onContextMenu={showContextMenu}
-                    onGroupContextMenu={showGroupContextMenu}
-                    onEditAlbumCover={(name) => setCoverScope({ type: "album", name })}
-                    notify={showToast}
-                  />
-                );
-              }
-
-              if (view === "playlists") {
-                return (
-                  <PlaylistView
-                    allTracks={allTracks}
-                    favoriteIds={favoriteIds}
-                    themeColor={themeColor}
-                    onPlayTrack={playTrack}
-                    onShufflePlay={handleShufflePlay}
-                    autoUpdateSmartPlaylists={config?.autoUpdateSmartPlaylists ?? true}
-                    currentTrack={currentTrack}
-                    configDoubleClickToPlay={config?.doubleClickToPlay ?? true}
-                    onContextMenu={showContextMenu}
-                    selectedPlaylistId={openPlaylistId}
-                    onPlaylistSelect={handlePlaylistSelect}
-                    onPlaylistClose={handlePlaylistClose}
-                    pinnedPlaylistIds={config?.pinnedPlaylistIds}
-                    onTogglePin={config ? togglePlaylistPin : undefined}
-                    onPlaylistDeleted={(id) => {
-                      if (openPlaylistId === id) setOpenPlaylistId(null);
-                      homeWrite.current.pins++;
-                      setConfig(
-                        (current) =>
-                          current && {
-                            ...current,
-                            pinnedPlaylistIds: current.pinnedPlaylistIds.filter(
-                              (pin) => pin !== id,
-                            ),
-                          },
-                      );
-                    }}
-                    onScrollRef={handleScrollRef}
-                    initialSearch={playlistsGlobalSearch}
-                    confirm={confirm}
-                  />
-                );
-              }
-
-              if (view === "queue") {
-                return (
-                  <QueueView
-                    queue={activeQueue}
-                    onSaveAsPlaylist={openQueuePlaylistDialog}
-                    currentIndex={currentIndex}
-                    themeColor={themeColor}
-                    onPlayTrack={(track, index) => playTrack(track, undefined, index)}
-                    onClearQueue={handleClearQueue}
-                    onRemoveFromQueue={handleRemoveFromQueue}
-                    onMoveInQueue={moveInQueue}
-                    isCustomOrder={isCustomOrder}
-                    activeItemRemovable={config?.removeCurrentSongBehavior === "play-next"}
-                    onContextMenu={showContextMenu}
-                  />
-                );
-              }
-
-              if (view === "settings") {
-                return (
-                  <SettingsView
-                    config={config}
-                    setConfig={setConfig}
-                    themeColor={themeColor}
-                    confirm={confirm}
-                  />
-                );
-              }
-
-              if (view === "details") {
-                return view === "details" && detailsTrack ? (
-                  <SongDetailsView
-                    key={detailsTrack.path}
-                    currentTrack={detailsTrack}
-                    themeColor={themeColor}
-                    onBack={handleGoBack}
-                    onNavigate={(type, name) => {
-                      pushNav();
-                      const tabName = `${type}s` as NavSnapshot["activeTab"];
-                      setActiveTab(tabName);
-                      setView(tabName);
-                      setSearchQuery("");
-                      setSelectedGroup({ type, name });
-                    }}
-                    onTrackUpdated={handleTrackUpdated}
-                    onEditCoverArt={
-                      allTracks.some((track) => track.path === detailsTrack.path)
-                        ? () => setCoverScope({ type: "song", path: detailsTrack.path })
-                        : undefined
-                    }
-                    openLyrics={openLyricsOnDetails}
-                    onLyricsConsumed={() => setOpenLyricsOnDetails(false)}
-                    lyricsPlayback={
-                      currentTrack?.path === detailsTrack.path
-                        ? { transport, seek: handleSeek }
-                        : undefined
-                    }
-                    notify={showToast}
-                  />
-                ) : null;
-              }
-
-              return null;
-            })()}
-          </main>
-
-          <PlaybackBar
+      <VideoContext.Provider value={videoSource}>
+        {isMini ? (
+          <MiniPlayer
+            currentTrack={currentTrack || undefined}
             isPlaying={isPlaying}
             analyzingVolume={analyzingVolume}
             onTogglePlay={togglePlay}
-            currentTrack={currentTrack || undefined}
-            isFavorite={isFavorite}
-            onToggleFavorite={
-              favoriteId && favoriteIds && currentTrack
-                ? () => void setFavorite(currentTrack.path, !isFavorite)
-                : undefined
-            }
-            audioRef={audioRef}
-            transport={transport}
-            duration={duration}
-            onSeek={handleSeek}
-            onShowDetails={() => {
-              if (!currentTrack) return;
-              if (view !== "details") pushNav();
-              setDetailsTrack(currentTrack);
-              setView("details");
-            }}
-            onShowLyrics={() => {
-              if (!currentTrack) return;
-              if (view !== "details") pushNav();
-              setDetailsTrack(currentTrack);
-              setOpenLyricsOnDetails(true);
-              setView("details");
-            }}
             onNext={handleNext}
             onPrevious={handlePrevious}
-            isShuffle={isShuffle}
-            isCustomOrder={isCustomOrder}
-            onToggleShuffle={handleShuffleToggle}
-            repeatMode={repeatMode}
-            onToggleRepeat={handleRepeatToggle}
-            onShowQueue={toggleQueue}
-            volume={config?.volume ?? 0.5}
-            onVolumeChange={previewVolume}
-            onVolumeCommit={commitVolume}
+            onExitMini={exitMini}
             themeColor={themeColor}
-            onContextMenu={showContextMenu}
           />
-        </>
-      )}
+        ) : (
+          <>
+            <TitleBar
+              onEnterMini={enterMini}
+              themeColor={themeColor}
+              scanStatus={scanStatus}
+              onScanIndicatorClick={() => handleTabChange("library")}
+            />
+            {view !== "details" && (
+              <Navbar
+                activeTab={activeTab}
+                themeColor={themeColor}
+                onTabChange={handleTabChange}
+                onQueueClick={toggleQueue}
+                onSettingsClick={() => {
+                  pushNav();
+                  setView("settings");
+                }}
+                allTracks={allTracks}
+                config={config}
+                onPlaySong={(song) => playNextAndPlay(song)}
+                onSongContextMenu={showContextMenu}
+                onGroupContextMenu={showGroupContextMenu}
+                onGlobalSearchNavigate={handleGlobalSearchNavigate}
+                canGoBack={navHistory.length > 0}
+                onGoBack={handleGoBack}
+                searchInputRef={searchInputRef}
+              />
+            )}
 
-      <audio ref={bindAudio} crossOrigin="anonymous" />
+            <main
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflow: "hidden",
+                display: "flex",
+                flexDirection: "column",
+                position: "relative",
+              }}
+            >
+              {(() => {
+                if (view === "home") {
+                  return (
+                    <HomeView
+                      allTracks={allTracks}
+                      currentTrack={currentTrack}
+                      themeColor={themeColor}
+                      config={config}
+                      favoriteIds={favoriteIds}
+                      savedPlaylists={savedPlaylistsForPins}
+                      onSaveHome={saveHomePreferences}
+                      onOpenPlaylist={(playlistId) =>
+                        handleGlobalSearchNavigate({ tab: "playlists", playlistId, query: "" })
+                      }
+                      handleFileSelect={handleFileSelect}
+                      handleShufflePlay={handleShufflePlay}
+                      onContextMenu={showContextMenu}
+                      onScrollRef={handleScrollRef}
+                      onSelectArtist={(name) => {
+                        pushNav();
+                        setActiveTab("artists");
+                        setView("artists");
+                        setSearchQuery("");
+                        setSelectedGroup({ type: "artist", name });
+                      }}
+                      onNavigateTab={handleTabChange}
+                      detail={homeDetail}
+                      onOpenDetail={(key) => {
+                        pushNav();
+                        setHomeDetail(key);
+                      }}
+                      onCloseDetail={handleGoBack}
+                    />
+                  );
+                }
 
-      {queuePlaylistDraft && (
-        <PlaylistNameDialog
-          title={
-            queuePlaylistDraft.selection
-              ? "Create Playlist from Selection"
-              : "Save Queue as Playlist"
+                if (view === "library") {
+                  return (
+                    <LibraryView
+                      selectedLibraryPath={selectedLibraryPath}
+                      tree={tree}
+                      config={config}
+                      setConfig={setConfig}
+                      themeColor={themeColor}
+                      setSelectedLibraryPath={setSelectedLibraryPath}
+                      onOpenFolder={(path) => {
+                        pushNav();
+                        setSelectedLibraryPath(path);
+                      }}
+                      onCloseFolder={handleGoBack}
+                      onOpenHealth={() => {
+                        pushNav();
+                        setView("library-health");
+                      }}
+                      onScrollRef={handleScrollRef}
+                      handleFileSelect={handleFileSelect}
+                      onContextMenu={showContextMenu}
+                    />
+                  );
+                }
+
+                if (view === "library-health") {
+                  return (
+                    <LibraryHealthView
+                      tracks={allTracks}
+                      minimum={config?.minSongsForAlbum ?? 3}
+                      scanning={scanStatus.scanning}
+                      options={healthView}
+                      duplicates={duplicateScan}
+                      playlists={playlistHealth.playlists}
+                      playlistError={playlistHealth.error}
+                      onOptions={(next) => {
+                        if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
+                        setHealthView(next);
+                      }}
+                      onContextMenu={showContextMenu}
+                      onDetails={(track) => {
+                        pushNav();
+                        setDetailsTrack(track);
+                        setView("details");
+                      }}
+                      onArtwork={setCoverScope}
+                      onReveal={(file) => void window.api.showFileInFolder(file)}
+                      onOpenPlaylist={(id) => {
+                        pushNav();
+                        setActiveTab("playlists");
+                        setView("playlists");
+                        setOpenPlaylistId(id);
+                      }}
+                      onRemoveEntries={playlistHealth.remove}
+                      onScrollRef={handleScrollRef}
+                    />
+                  );
+                }
+
+                if (view === "artists" || view === "albums" || view === "genres") {
+                  const groupedType =
+                    view === "artists" ? "artist" : view === "albums" ? "album" : "genre";
+
+                  return (
+                    <GroupedView
+                      type={groupedType}
+                      allTracks={allTracks}
+                      selectedGroup={selectedGroup}
+                      searchQuery={searchQuery}
+                      sortBy={sortBy}
+                      sortDescending={sortDescending}
+                      artistDetail={artistDetail}
+                      onArtistDetailChange={(options) => {
+                        if (options.view !== artistDetail.view && scrollContainerRef.current) {
+                          scrollContainerRef.current.scrollTop = 0;
+                        }
+                        setArtistDetail(options);
+                      }}
+                      currentTrack={currentTrack}
+                      config={config}
+                      themeColor={themeColor}
+                      onGroupSelect={handleGroupSelect}
+                      onGoBack={handleGoBack}
+                      onScrollRef={handleScrollRef}
+                      setSearchQuery={setSearchQuery}
+                      setSortBy={setSortBy}
+                      setSortDescending={setSortDescending}
+                      normalizeGenre={normalizeGenre}
+                      handleFileSelect={handleFileSelect}
+                      handleShufflePlay={handleShufflePlay}
+                      onContextMenu={showContextMenu}
+                      onGroupContextMenu={showGroupContextMenu}
+                      onEditAlbumCover={(name) => setCoverScope({ type: "album", name })}
+                      notify={showToast}
+                    />
+                  );
+                }
+
+                if (view === "playlists") {
+                  return (
+                    <PlaylistView
+                      allTracks={allTracks}
+                      favoriteIds={favoriteIds}
+                      themeColor={themeColor}
+                      onPlayTrack={playTrack}
+                      onShufflePlay={handleShufflePlay}
+                      autoUpdateSmartPlaylists={config?.autoUpdateSmartPlaylists ?? true}
+                      currentTrack={currentTrack}
+                      configDoubleClickToPlay={config?.doubleClickToPlay ?? true}
+                      onContextMenu={showContextMenu}
+                      selectedPlaylistId={openPlaylistId}
+                      onPlaylistSelect={handlePlaylistSelect}
+                      onPlaylistClose={handlePlaylistClose}
+                      pinnedPlaylistIds={config?.pinnedPlaylistIds}
+                      onTogglePin={config ? togglePlaylistPin : undefined}
+                      onPlaylistDeleted={(id) => {
+                        if (openPlaylistId === id) setOpenPlaylistId(null);
+                        homeWrite.current.pins++;
+                        setConfig(
+                          (current) =>
+                            current && {
+                              ...current,
+                              pinnedPlaylistIds: current.pinnedPlaylistIds.filter(
+                                (pin) => pin !== id,
+                              ),
+                            },
+                        );
+                      }}
+                      onScrollRef={handleScrollRef}
+                      initialSearch={playlistsGlobalSearch}
+                      confirm={confirm}
+                    />
+                  );
+                }
+
+                if (view === "queue") {
+                  return (
+                    <QueueView
+                      queue={activeQueue}
+                      onSaveAsPlaylist={openQueuePlaylistDialog}
+                      currentIndex={currentIndex}
+                      themeColor={themeColor}
+                      onPlayTrack={(track, index) => playTrack(track, undefined, index)}
+                      onClearQueue={handleClearQueue}
+                      onRemoveFromQueue={handleRemoveFromQueue}
+                      onMoveInQueue={moveInQueue}
+                      isCustomOrder={isCustomOrder}
+                      activeItemRemovable={config?.removeCurrentSongBehavior === "play-next"}
+                      onContextMenu={showContextMenu}
+                    />
+                  );
+                }
+
+                if (view === "settings") {
+                  return (
+                    <SettingsView
+                      config={config}
+                      setConfig={setConfig}
+                      themeColor={themeColor}
+                      confirm={confirm}
+                    />
+                  );
+                }
+
+                if (view === "details") {
+                  return view === "details" && detailsTrack ? (
+                    <SongDetailsView
+                      key={detailsTrack.path}
+                      currentTrack={detailsTrack}
+                      themeColor={themeColor}
+                      onBack={handleGoBack}
+                      onNavigate={(type, name) => {
+                        pushNav();
+                        const tabName = `${type}s` as NavSnapshot["activeTab"];
+                        setActiveTab(tabName);
+                        setView(tabName);
+                        setSearchQuery("");
+                        setSelectedGroup({ type, name });
+                      }}
+                      onTrackUpdated={handleTrackUpdated}
+                      onEditCoverArt={
+                        allTracks.some((track) => track.path === detailsTrack.path)
+                          ? () => setCoverScope({ type: "song", path: detailsTrack.path })
+                          : undefined
+                      }
+                      openLyrics={openLyricsOnDetails}
+                      onLyricsConsumed={() => setOpenLyricsOnDetails(false)}
+                      lyricsPlayback={
+                        currentTrack?.path === detailsTrack.path
+                          ? { transport, seek: handleSeek }
+                          : undefined
+                      }
+                      notify={showToast}
+                    />
+                  ) : null;
+                }
+
+                return null;
+              })()}
+            </main>
+          </>
+        )}
+
+        <video
+          ref={bindAudio}
+          crossOrigin="anonymous"
+          playsInline
+          style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
+        />
+        <div
+          ref={fullscreen}
+          onMouseMove={
+            expanded
+              ? (e) => {
+                  if (e.clientY >= window.innerHeight - PLAYBACK_BAR_HEIGHT) revealBar();
+                  else if (barVisible) hideBarSoon();
+                }
+              : undefined
           }
-          submitLabel="Save Playlist"
-          themeColor={themeColor}
-          summary={`${playlistPaths.length} ${playlistPaths.length === 1 ? "track" : "tracks"} to save.${skippedCount ? ` ${skippedCount} ${skippedCount === 1 ? "track" : "tracks"} will be skipped because they aren’t in the library.` : ""}`}
-          canSave={playlistPaths.length > 0}
-          onCancel={() => setQueuePlaylistDraft(undefined)}
-          onSave={saveQueuePlaylist}
-        />
-      )}
-      {bulkTagTracks && (
-        <BulkTagDialog tracks={bulkTagTracks} onClose={() => setBulkTagTracks(undefined)} />
-      )}
-      {coverScope && (
-        <CoverArtDialog
-          scope={coverScope}
-          onClose={() => setCoverScope(undefined)}
-          onSaved={(tracks) => {
-            updateTracks(tracks);
-            showToast({
-              level: "success",
-              message:
-                tracks.length === 1
-                  ? "Cover art updated for 1 track."
-                  : `Cover art updated for ${tracks.length} tracks.`,
-            });
-          }}
-        />
-      )}
-      <Toasts toasts={toasts} themeColor={themeColor} onDismiss={dismissToast} mini={isMini} />
-      <ConfirmDialog question={question} themeColor={themeColor} onAnswer={answerQuestion} />
+          onMouseLeave={expanded ? hideBarSoon : undefined}
+          onKeyDown={
+            expanded
+              ? (e) => {
+                  if (e.key === "Tab") revealBar();
+                }
+              : undefined
+          }
+          style={{ display: expanded ? "block" : "contents", background: colors.bgBase }}
+        >
+          {expanded && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: colors.bgBase,
+              }}
+            >
+              <VideoArtwork path={videoPath} full />
+            </div>
+          )}
+          {(!isMini || expanded) && (
+            <PlaybackBar
+              hidden={expanded && !barVisible}
+              isPlaying={isPlaying}
+              analyzingVolume={analyzingVolume}
+              onTogglePlay={togglePlay}
+              currentTrack={currentTrack || undefined}
+              isFavorite={isFavorite}
+              onToggleFavorite={
+                favoriteId && favoriteIds && currentTrack
+                  ? () => void setFavorite(currentTrack.path, !isFavorite)
+                  : undefined
+              }
+              audioRef={audioRef}
+              transport={transport}
+              duration={duration}
+              onSeek={handleSeek}
+              onShowDetails={() => {
+                if (!currentTrack) return;
+                closeVideo();
+                if (view !== "details") pushNav();
+                setDetailsTrack(currentTrack);
+                setView("details");
+              }}
+              onShowLyrics={() => {
+                if (!currentTrack) return;
+                closeVideo();
+                if (view !== "details") pushNav();
+                setDetailsTrack(currentTrack);
+                setOpenLyricsOnDetails(true);
+                setView("details");
+              }}
+              onNext={handleNext}
+              onPrevious={handlePrevious}
+              isShuffle={isShuffle}
+              isCustomOrder={isCustomOrder}
+              onToggleShuffle={handleShuffleToggle}
+              repeatMode={repeatMode}
+              onToggleRepeat={handleRepeatToggle}
+              onShowQueue={() => {
+                closeVideo();
+                toggleQueue();
+              }}
+              volume={config?.volume ?? 0.5}
+              onVolumeChange={previewVolume}
+              onVolumeCommit={commitVolume}
+              themeColor={themeColor}
+              onContextMenu={(event, track) => {
+                closeVideo();
+                return showContextMenu(event, track);
+              }}
+            />
+          )}
+        </div>
+
+        {queuePlaylistDraft && (
+          <PlaylistNameDialog
+            title={
+              queuePlaylistDraft.selection
+                ? "Create Playlist from Selection"
+                : "Save Queue as Playlist"
+            }
+            submitLabel="Save Playlist"
+            themeColor={themeColor}
+            summary={`${playlistPaths.length} ${playlistPaths.length === 1 ? "track" : "tracks"} to save.${skippedCount ? ` ${skippedCount} ${skippedCount === 1 ? "track" : "tracks"} will be skipped because they aren’t in the library.` : ""}`}
+            canSave={playlistPaths.length > 0}
+            onCancel={() => setQueuePlaylistDraft(undefined)}
+            onSave={saveQueuePlaylist}
+          />
+        )}
+        {bulkTagTracks && (
+          <BulkTagDialog tracks={bulkTagTracks} onClose={() => setBulkTagTracks(undefined)} />
+        )}
+        {coverScope && (
+          <CoverArtDialog
+            scope={coverScope}
+            onClose={() => setCoverScope(undefined)}
+            onSaved={(tracks) => {
+              updateTracks(tracks);
+              showToast({
+                level: "success",
+                message:
+                  tracks.length === 1
+                    ? "Cover art updated for 1 track."
+                    : `Cover art updated for ${tracks.length} tracks.`,
+              });
+            }}
+          />
+        )}
+        <Toasts toasts={toasts} themeColor={themeColor} onDismiss={dismissToast} mini={isMini} />
+        <ConfirmDialog question={question} themeColor={themeColor} onAnswer={answerQuestion} />
+      </VideoContext.Provider>
     </div>
   );
 }

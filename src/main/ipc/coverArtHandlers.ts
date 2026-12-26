@@ -1,3 +1,5 @@
+import { replaceMp4Tags } from "../services/mp4Tags";
+import { tagFormat } from "../../utils/mediaFormats";
 import { BrowserWindow, dialog, ipcMain, nativeImage } from "electron";
 import { randomUUID } from "crypto";
 import { constants } from "fs";
@@ -9,12 +11,13 @@ import { broadcastArtworkChanged } from "../services/artCacheService";
 import { getCache, getCacheList } from "../services/cacheService";
 import { getConfig } from "../services/configService";
 import { hashPath } from "../services/hashUtil";
-import { findLibraryMp3 } from "../services/library/findLibraryMp3";
+import { findEditableTrack } from "../services/library/findEditableTrack";
 import { isSameOrInside } from "../services/library/libraryPaths";
 import { updateLibrary } from "../services/library/libraryUpdater";
 import { saveArt } from "../services/metadataService";
 import { replaceMp3Cover, type CoverImage } from "../services/mp3Cover";
-import { fileRevision, serializeTagWrite } from "../services/mp3Lyrics";
+import { fileRevision, serializeTagWrite } from "../services/tagWrites";
+
 import { getSession, saveSession } from "../services/sessionService";
 
 type Picked = CoverImage & { token: string; expires: number; inUse: boolean };
@@ -59,12 +62,12 @@ function group(scope: CoverArtScope) {
 }
 
 async function targetFor(track: CoverArtTarget["track"]): Promise<CoverArtTarget> {
-  if (path.extname(track.path).toLowerCase() !== ".mp3") {
-    return { track, unavailable: "Embedded cover editing is available for MP3 files." };
+  if (!tagFormat(track.path)) {
+    return { track, unavailable: "Embedded cover editing is available for MP3 and MP4 files." };
   }
   try {
     const stats = await fs.lstat(track.path, { bigint: true });
-    if (stats.isFile() && (await findLibraryMp3(track.path))) {
+    if (stats.isFile() && (await findEditableTrack(track.path))) {
       await fs.access(track.path, constants.W_OK);
       return { track, revision: fileRevision(stats) };
     }
@@ -177,10 +180,12 @@ export function registerCoverArtHandlers() {
             continue;
           }
           const result = await serializeTagWrite(file, async () => {
-            const current = await findLibraryMp3(file).catch(() => undefined);
+            const current = await findEditableTrack(file).catch(() => undefined);
             if (!current || current.metadata?.album !== track.metadata?.album)
               return { status: "changed" } as const;
-            return replaceMp3Cover(file, revision, image);
+            return tagFormat(file) === "mp4"
+              ? replaceMp4Tags(file, revision, { cover: image })
+              : replaceMp3Cover(file, revision, image);
           });
           if (result.status === "saved")
             results.push({

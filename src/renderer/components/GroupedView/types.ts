@@ -3,7 +3,7 @@ export type GroupType = "artist" | "album" | "genre";
 export type GroupSortBy = "alphabet" | "count";
 
 export type ArtistDetailOptions = {
-  view: "songs" | "albums";
+  view: "songs" | "albums" | "videos";
   songSort: "title" | "album" | "year";
   songsDescending: boolean;
   albumSort: "newest" | "oldest" | "alphabet";

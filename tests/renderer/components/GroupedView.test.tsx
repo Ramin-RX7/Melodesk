@@ -185,3 +185,39 @@ describe("an artist's bio and picture", () => {
     );
   });
 });
+
+it.each(["artist", "album"] as const)(
+  "separates music videos on a %s page and searches their filenames",
+  async (type) => {
+    const video = song({
+      title: "Live performance",
+      path: "C:/Music/Concert.MP4",
+      hasVideo: true,
+      album: "Record",
+      artists: ["Alpha", "Guest"],
+    });
+    const audio = song({ title: "Studio version", album: "Record", artists: ["Guest"] });
+    const props = {
+      ...makeProps(),
+      type,
+      selectedGroup: { type, name: type === "artist" ? "Guest" : "Record" },
+      allTracks: [audio, video],
+    };
+    const { rerender } = render(<GroupedView {...props} />);
+    expect(screen.queryByText("Live performance")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Music Videos" }));
+    expect(props.onArtistDetailChange).toHaveBeenCalledWith(
+      expect.objectContaining({ view: "videos" }),
+    );
+    rerender(
+      <GroupedView
+        {...props}
+        artistDetail={{ ...DEFAULT_ARTIST_DETAIL, view: "videos" }}
+        searchQuery="concert"
+      />,
+    );
+    expect(screen.queryByText("Studio version")).toBeNull();
+    await userEvent.dblClick(screen.getByText("Live performance"));
+    expect(props.handleFileSelect).toHaveBeenCalledWith(video, [video]);
+  },
+);

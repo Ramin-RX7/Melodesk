@@ -1,3 +1,4 @@
+import { tagFormat } from "../../../utils/mediaFormats";
 import { useMemo, type MouseEvent, type RefCallback } from "react";
 import type { FileItem, CoverArtScope } from "../../types";
 import type { LibraryHealthCategory, UnavailablePlaylist } from "../../../types/libraryHealth";
@@ -319,7 +320,7 @@ export function LibraryHealthView({
                     </small>
                     {row.compare && <small>{track.path}</small>}
                   </span>
-                  {category === "artwork" && /\.mp3$/i.test(track.path) && (
+                  {category === "artwork" && tagFormat(track.path) && (
                     <button
                       type="button"
                       onClick={() => onArtwork({ type: "song", path: track.path })}

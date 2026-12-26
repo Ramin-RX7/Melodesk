@@ -18,6 +18,7 @@ import { SongGrid } from "./SongGrid";
 import {
   getArtistDiscography,
   getArtistDisplay,
+  matchesSong,
   getFilteredSongs,
   getGroupEntries,
 } from "./groupedView.utils";
@@ -175,18 +176,48 @@ export function GroupedView({
         : getArtistDiscography(allTracks, artistName, minSongsForAlbum ?? 0),
     [allTracks, artistName, minSongsForAlbum],
   );
+  const albumName = type === "album" ? selectedGroup?.name : undefined;
+  const albumTracks = useMemo(() => {
+    if (albumName === undefined) return;
+    const tracks = getFilteredSongs(allTracks, albumName, "album", "", sortDescending);
+    return {
+      songs: tracks.filter((t) => !t.metadata?.hasVideo),
+      videos: tracks.filter((t) => t.metadata?.hasVideo),
+    };
+  }, [albumName, allTracks, sortDescending]);
+  const collection = discography ?? albumTracks;
+  const hasVideos = !!collection?.videos.length;
+  const view =
+    hasVideos && (artistDetail.view === "videos" || !collection.songs.length)
+      ? "videos"
+      : discography && artistDetail.view === "albums"
+        ? "albums"
+        : "songs";
   const artistDisplay = useMemo(
-    () => discography && getArtistDisplay(discography, searchQuery, artistDetail),
-    [discography, searchQuery, artistDetail],
+    () => discography && getArtistDisplay(discography, searchQuery, { ...artistDetail, view }),
+    [discography, searchQuery, artistDetail, view],
   );
-  const songs = useMemo(
-    () =>
-      artistDisplay?.songs ??
-      (selectedGroup
-        ? getFilteredSongs(allTracks, selectedGroup.name, type, searchQuery, sortDescending)
-        : []),
-    [allTracks, artistDisplay, selectedGroup, type, searchQuery, sortDescending],
-  );
+  const songs = useMemo(() => {
+    if (artistDisplay) return artistDisplay.songs;
+    if (albumTracks) {
+      const query = searchQuery.trim().toLowerCase();
+      return (view === "videos" ? albumTracks.videos : albumTracks.songs).filter((track) =>
+        matchesSong(track, query),
+      );
+    }
+    return selectedGroup
+      ? getFilteredSongs(allTracks, selectedGroup.name, type, searchQuery, sortDescending)
+      : [];
+  }, [
+    allTracks,
+    artistDisplay,
+    albumTracks,
+    view,
+    selectedGroup,
+    type,
+    searchQuery,
+    sortDescending,
+  ]);
   const entries = useMemo(
     () =>
       selectedGroup
@@ -227,7 +258,11 @@ export function GroupedView({
     return (
       <div className={styles.container}>
         {/* HEADER */}
-        <div className={discography ? `${styles.header} ${styles.artistHeader}` : styles.header}>
+        <div
+          className={
+            discography || hasVideos ? `${styles.header} ${styles.artistHeader}` : styles.header
+          }
+        >
           <div className={styles.headerLeft}>
             <button className={styles.backButton} onClick={onGoBack}>
               Back to {type}s
@@ -242,6 +277,13 @@ export function GroupedView({
                     {" · "}
                     {discography.albums.length}{" "}
                     {discography.albums.length === 1 ? "album" : "albums"}
+                    {hasVideos && (
+                      <>
+                        {" \u00b7 "}
+                        {discography.videos.length}{" "}
+                        {discography.videos.length === 1 ? "music video" : "music videos"}
+                      </>
+                    )}
                   </p>
                 )}
               </div>
@@ -308,81 +350,98 @@ export function GroupedView({
             </div>
           </div>
 
-          <div className={discography ? styles.artistControls : undefined}>
-            {discography && (
-              <>
-                <div className={styles.artistViewToggle} role="group" aria-label="Artist view">
+          <div className={discography || hasVideos ? styles.artistControls : undefined}>
+            {(discography || hasVideos) && (
+              <div
+                className={styles.artistViewToggle}
+                role="group"
+                aria-label={discography ? "Artist view" : "Album view"}
+              >
+                {!!collection?.songs.length && (
                   <button
                     type="button"
-                    aria-pressed={artistDetail.view === "songs"}
+                    aria-pressed={view === "songs"}
                     onClick={() => onArtistDetailChange({ ...artistDetail, view: "songs" })}
                   >
                     Songs
                   </button>
+                )}
+                {discography && !!discography.songs.length && (
                   <button
                     type="button"
-                    aria-pressed={artistDetail.view === "albums"}
+                    aria-pressed={view === "albums"}
                     onClick={() => onArtistDetailChange({ ...artistDetail, view: "albums" })}
                   >
                     Albums
                   </button>
-                </div>
-                <div className={styles.sortControls}>
-                  <span className={styles.sortLabel}>Sort by</span>
-                  {artistDetail.view === "songs" ? (
-                    <>
-                      <select
-                        aria-label="Sort songs by"
-                        value={artistDetail.songSort}
-                        onChange={(e) =>
-                          onArtistDetailChange({
-                            ...artistDetail,
-                            songSort: e.target.value as ArtistDetailOptions["songSort"],
-                          })
-                        }
-                        className={styles.sortSelect}
-                      >
-                        <option value="title">Title</option>
-                        <option value="album">Album</option>
-                        <option value="year">Year</option>
-                      </select>
-                      <button
-                        type="button"
-                        aria-label="Reverse song sort order"
-                        aria-pressed={artistDetail.songsDescending}
-                        className={styles.sortButton}
-                        style={{
-                          color: artistDetail.songsDescending ? themeColor : colors.textDim,
-                        }}
-                        onClick={() =>
-                          onArtistDetailChange({
-                            ...artistDetail,
-                            songsDescending: !artistDetail.songsDescending,
-                          })
-                        }
-                      >
-                        <IoSwapVertical />
-                      </button>
-                    </>
-                  ) : (
+                )}
+                {hasVideos && (
+                  <button
+                    type="button"
+                    aria-pressed={view === "videos"}
+                    onClick={() => onArtistDetailChange({ ...artistDetail, view: "videos" })}
+                  >
+                    Music Videos
+                  </button>
+                )}
+              </div>
+            )}
+            {discography && (
+              <div className={styles.sortControls}>
+                <span className={styles.sortLabel}>Sort by</span>
+                {view !== "albums" ? (
+                  <>
                     <select
-                      aria-label="Sort albums by"
-                      value={artistDetail.albumSort}
+                      aria-label={view === "videos" ? "Sort videos by" : "Sort songs by"}
+                      value={artistDetail.songSort}
                       onChange={(e) =>
                         onArtistDetailChange({
                           ...artistDetail,
-                          albumSort: e.target.value as ArtistDetailOptions["albumSort"],
+                          songSort: e.target.value as ArtistDetailOptions["songSort"],
                         })
                       }
                       className={styles.sortSelect}
                     >
-                      <option value="newest">Newest first</option>
-                      <option value="oldest">Oldest first</option>
-                      <option value="alphabet">A–Z</option>
+                      <option value="title">Title</option>
+                      <option value="album">Album</option>
+                      <option value="year">Year</option>
                     </select>
-                  )}
-                </div>
-              </>
+                    <button
+                      type="button"
+                      aria-label="Reverse song sort order"
+                      aria-pressed={artistDetail.songsDescending}
+                      className={styles.sortButton}
+                      style={{
+                        color: artistDetail.songsDescending ? themeColor : colors.textDim,
+                      }}
+                      onClick={() =>
+                        onArtistDetailChange({
+                          ...artistDetail,
+                          songsDescending: !artistDetail.songsDescending,
+                        })
+                      }
+                    >
+                      <IoSwapVertical />
+                    </button>
+                  </>
+                ) : (
+                  <select
+                    aria-label="Sort albums by"
+                    value={artistDetail.albumSort}
+                    onChange={(e) =>
+                      onArtistDetailChange({
+                        ...artistDetail,
+                        albumSort: e.target.value as ArtistDetailOptions["albumSort"],
+                      })
+                    }
+                    className={styles.sortSelect}
+                  >
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="alphabet">A–Z</option>
+                  </select>
+                )}
+              </div>
             )}
             <div className={styles.searchContainer}>
               <IoSearch className={styles.searchIcon} />
@@ -578,9 +637,13 @@ export function GroupedView({
             </div>
           )}
 
-          {discography && songs.length === 0 && (
+          {(discography || hasVideos) && songs.length === 0 && (
             <div className={styles.emptyState}>
-              {searchQuery ? "No songs match your search." : "No songs for this artist."}
+              {view === "videos"
+                ? "No music videos match your search."
+                : searchQuery
+                  ? "No songs match your search."
+                  : "No songs for this artist."}
             </div>
           )}
           <SongGrid

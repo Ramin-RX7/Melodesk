@@ -1,3 +1,5 @@
+import { tagFormat } from "../../utils/mediaFormats";
+import { replaceMp4Tags } from "../services/mp4Tags";
 import { BrowserWindow, dialog, ipcMain } from "electron";
 import fs from "fs/promises";
 import path from "path";
@@ -8,14 +10,10 @@ import type {
   LyricsState,
 } from "../../renderer/types";
 import { getLyricsCooldown, lookupLyrics, normalizeLyricsText } from "../services/lyricsProvider";
-import { findLibraryMp3 } from "../services/library/findLibraryMp3";
+import { findEditableTrack } from "../services/library/findEditableTrack";
 import { readLyricsMetadata } from "../services/metadataService";
-import {
-  fileRevision,
-  replaceMp3Lyrics,
-  replaceMp3SyncedLyrics,
-  serializeTagWrite,
-} from "../services/mp3Lyrics";
+import { fileRevision, serializeTagWrite } from "../services/tagWrites";
+import { replaceMp3Lyrics, replaceMp3SyncedLyrics } from "../services/mp3Lyrics";
 import {
   MAX_LRC_BYTES,
   normalizeTimedLyrics,
@@ -25,13 +23,13 @@ import {
 
 async function readTrack(input: unknown) {
   try {
-    const track = await findLibraryMp3(input);
+    const track = await findEditableTrack(input);
     if (!track) return { status: "unsupported" } as const;
     const stats = await fs.lstat(track.path, { bigint: true });
     if (!stats.isFile()) return { status: "unsupported" } as const;
     const revision = fileRevision(stats);
     const tags = await readLyricsMetadata(track.path);
-    if (!tags.isMp3) return { status: "unsupported" } as const;
+    if (!tags.isMp3 && !tags.isMp4) return { status: "unsupported" } as const;
     if (revision !== fileRevision(await fs.lstat(track.path, { bigint: true }))) {
       return { status: "changed" } as const;
     }
@@ -52,11 +50,19 @@ async function save(
 ): Promise<LyricsSaveResult> {
   return serializeTagWrite(track.path, async () => {
     try {
-      if (!(await findLibraryMp3(track.path))) return { status: "unsupported" };
+      if (!(await findEditableTrack(track.path))) return { status: "unsupported" };
       const result =
-        "lines" in lyrics
-          ? await replaceMp3SyncedLyrics(track.path, revision, lyrics.lines, lyrics.plain)
-          : await replaceMp3Lyrics(track.path, revision, lyrics.text);
+        tagFormat(track.path) === "mp4"
+          ? await replaceMp4Tags(
+              track.path,
+              revision,
+              "lines" in lyrics
+                ? { lines: lyrics.lines, lyrics: lyrics.plain }
+                : { lyrics: lyrics.text },
+            )
+          : "lines" in lyrics
+            ? await replaceMp3SyncedLyrics(track.path, revision, lyrics.lines, lyrics.plain)
+            : await replaceMp3Lyrics(track.path, revision, lyrics.text);
       if (result.status !== "saved") return result;
       return {
         status: "saved",

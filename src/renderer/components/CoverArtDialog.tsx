@@ -1,3 +1,4 @@
+import { VideoBadge } from "./VideoArtwork";
 import { useEffect, useState } from "react";
 import { IoImageOutline } from "react-icons/io5";
 import { artistsOf, formatArtists } from "../../utils/metadata";
@@ -243,15 +244,18 @@ export function CoverArtDialog({
                         setSelected(next);
                       }}
                     />
-                    {picture ? (
-                      <img
-                        src={coverUrl(picture)}
-                        alt=""
-                        style={{ width: 42, height: 42, objectFit: "cover", borderRadius: 4 }}
-                      />
-                    ) : (
-                      <IoImageOutline aria-hidden size={42} style={{ color: colors.textMuted }} />
-                    )}
+                    <span style={{ position: "relative", display: "flex", flexShrink: 0 }}>
+                      {picture ? (
+                        <img
+                          src={coverUrl(picture)}
+                          alt=""
+                          style={{ width: 42, height: 42, objectFit: "cover", borderRadius: 4 }}
+                        />
+                      ) : (
+                        <IoImageOutline aria-hidden size={42} style={{ color: colors.textMuted }} />
+                      )}
+                      {track.metadata?.hasVideo && <VideoBadge compact />}
+                    </span>
                     <span>
                       <strong>{track.metadata?.title || track.name}</strong>
                       <br />

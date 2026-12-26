@@ -1,3 +1,6 @@
+import { tagFormat } from "../../utils/mediaFormats";
+import { inspectMp4 } from "./mp4Boxes";
+import { parseLrc } from "../../utils/syncedLyrics";
 import fs from "fs";
 import path from "path";
 
@@ -145,6 +148,10 @@ function decodeSyncedLyrics(input: unknown, managed: boolean): TimedLyric[] | un
 }
 
 function readSyncedLyrics(metadata: ParsedAudio) {
+  const timing = Object.values(metadata.native ?? {})
+    .flat()
+    .find(({ id }) => id === "----:com.melodesk:SYNCEDLYRICS");
+  if (timing) return { syncedLyrics: parseLrc(timing.value), hasSyncedLyrics: true };
   let first: TimedLyric[] | undefined;
   let hasSyncedLyrics = false;
   for (const { id, value } of id3Frames(metadata)) {
@@ -193,14 +200,18 @@ export const extractMetadata = (
     bitrate: metadata.format.bitrate,
     bpm: metadata.common.bpm,
     lyrics: lyricsOf(metadata),
-    hasSyncedLyrics: id3Frames(metadata).some(
-      ({ id, value }) =>
-        (id === "SYLT" || id === "SLT") &&
-        !!value &&
-        typeof value === "object" &&
-        "contentType" in value &&
-        value.contentType === 1,
-    ),
+    hasSyncedLyrics:
+      Object.values(metadata.native ?? {}).some((tags) =>
+        tags.some((tag) => tag.id === "----:com.melodesk:SYNCEDLYRICS"),
+      ) ||
+      id3Frames(metadata).some(
+        ({ id, value }) =>
+          (id === "SYLT" || id === "SLT") &&
+          !!value &&
+          typeof value === "object" &&
+          "contentType" in value &&
+          value.contentType === 1,
+      ),
     replayGain: readTrackReplayGain(metadata.native),
   };
 };
@@ -211,7 +222,10 @@ export const readLyricsMetadata = async (filePath: string) => {
   musicMetadata ??= await importEsm<MusicMetadata>("music-metadata");
   const parsed = await musicMetadata.parseFile(filePath);
   const lyrics = lyricsOf(parsed) ?? "";
+  const mp4 = tagFormat(filePath) === "mp4";
+  if (mp4) await inspectMp4(filePath);
   return {
+    isMp4: mp4,
     isMp3: parsed.format.container === "MPEG" && !!parsed.format.codec?.endsWith("Layer 3"),
     title: parsed.common.title?.trim() ?? "",
     artist:
@@ -226,20 +240,27 @@ export const readLyricsMetadata = async (filePath: string) => {
   };
 };
 
-export const readSongMetadata = async (filePath: string) => {
+export const readSongMetadata = async (filePath: string, mp4 = tagFormat(filePath) === "mp4") => {
   musicMetadata ??= await importEsm<MusicMetadata>("music-metadata");
   const parsed = await musicMetadata.parseFile(filePath);
   const picture =
     parsed.common.picture?.find((item) => item.type?.toLowerCase() === "cover (front)") ??
     parsed.common.picture?.[0];
   const artPath = picture ? saveArt(Buffer.from(picture.data), picture.format) : undefined;
-  return extractMetadata(parsed, filePath, artPath);
+  const metadata = extractMetadata(parsed, filePath, artPath);
+  if (mp4) {
+    const { streams } = await inspectMp4(filePath);
+    metadata.hasVideo = streams.some((s) => s.handler === "vide");
+    metadata.streamCodecs = streams.flatMap((s) => (s.codec ? [s.codec] : []));
+  }
+  return metadata;
 };
 
-export async function readMp3Tags(filePath: string) {
+export async function readEditableTags(filePath: string) {
   musicMetadata ??= await importEsm<MusicMetadata>("music-metadata");
   const { common, format } = await musicMetadata.parseFile(filePath, { skipCovers: true });
-  if (format.container !== "MPEG" || !format.codec?.endsWith("Layer 3")) return;
+  if (tagFormat(filePath) === "mp4") await inspectMp4(filePath);
+  else if (format.container !== "MPEG" || !format.codec?.endsWith("Layer 3")) return;
   const year = common.year || Number.parseInt(common.date?.slice(0, 4) ?? "", 10);
   return {
     artist:

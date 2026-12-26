@@ -15,11 +15,15 @@ const compareTracks = (a: FileItem, b: FileItem) =>
 const positiveNumber = (value: number | undefined) =>
   value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
 
-const matchesSong = (track: FileItem, query: string) =>
+export const matchesSong = (track: FileItem, query: string) =>
   !query ||
-  [songTitle(track), track.metadata?.artists?.join(", "), track.metadata?.album].some((value) =>
-    value?.toLowerCase().includes(query),
-  );
+  [
+    songTitle(track),
+    track.metadata?.hasVideo ? track.name : undefined,
+    track.metadata?.artists?.join(" ") || track.metadata?.artist,
+    track.metadata?.albumArtist,
+    track.metadata?.album,
+  ].some((value) => value?.toLowerCase().includes(query));
 
 export function getAlbumCounts(allTracks: FileItem[]) {
   const counts = new Map<string, number>();
@@ -43,7 +47,11 @@ export function getArtistDiscography(
   minSongsForAlbum: number,
 ) {
   const counts = getAlbumCounts(allTracks);
-  const songs = allTracks.filter((track) => artistsOf(track).includes(artist));
+  const songs: FileItem[] = [];
+  const videos: FileItem[] = [];
+  for (const track of allTracks) {
+    if (artistsOf(track).includes(artist)) (track.metadata?.hasVideo ? videos : songs).push(track);
+  }
   const albums = new Map<string, ArtistAlbum>();
   const otherSongs: FileItem[] = [];
 
@@ -62,7 +70,7 @@ export function getArtistDiscography(
     section.songs.push(track);
     albums.set(album, section);
   }
-  return { songs, albums: [...albums.values()], otherSongs };
+  return { songs, videos, albums: [...albums.values()], otherSongs };
 }
 
 function compareOptional<T>(
@@ -91,35 +99,37 @@ export function getArtistDisplay(
   const query = search.toLowerCase();
   const filter = (songs: FileItem[]) => songs.filter((song) => matchesSong(song, query));
 
-  if (options.view === "songs") {
-    const songs = filter(discography.songs).sort((a, b) => {
-      switch (options.songSort) {
-        case "album":
-          return (
-            compareOptional(albumTitle(a), albumTitle(b), compareText, options.songsDescending) ||
-            compareTrackNumber(a, b) ||
-            compareTracks(a, b)
-          );
-        case "year":
-          return (
-            compareOptional(
-              positiveNumber(a.metadata?.year),
-              positiveNumber(b.metadata?.year),
-              compareNumber,
-              options.songsDescending,
-            ) || compareTracks(a, b)
-          );
-        default:
-          return (
-            compareOptional(
-              a.metadata?.title?.trim() || undefined,
-              b.metadata?.title?.trim() || undefined,
-              compareText,
-              options.songsDescending,
-            ) || compareTracks(a, b)
-          );
-      }
-    });
+  if (options.view !== "albums") {
+    const songs = filter(options.view === "videos" ? discography.videos : discography.songs).sort(
+      (a, b) => {
+        switch (options.songSort) {
+          case "album":
+            return (
+              compareOptional(albumTitle(a), albumTitle(b), compareText, options.songsDescending) ||
+              compareTrackNumber(a, b) ||
+              compareTracks(a, b)
+            );
+          case "year":
+            return (
+              compareOptional(
+                positiveNumber(a.metadata?.year),
+                positiveNumber(b.metadata?.year),
+                compareNumber,
+                options.songsDescending,
+              ) || compareTracks(a, b)
+            );
+          default:
+            return (
+              compareOptional(
+                a.metadata?.title?.trim() || undefined,
+                b.metadata?.title?.trim() || undefined,
+                compareText,
+                options.songsDescending,
+              ) || compareTracks(a, b)
+            );
+        }
+      },
+    );
     return { songs, sections: undefined };
   }
 

@@ -4,7 +4,7 @@ import type { PlaybackTransport } from "./playbackTransport";
 // Current playback position of the <audio> element. Kept out of App state on purpose: it changes
 // about 4 times a second, so only the component that displays it (the playback bar) re-renders.
 export function useAudioTime(
-  audioRef: RefObject<HTMLAudioElement | null> | undefined,
+  audioRef: RefObject<HTMLMediaElement | null> | undefined,
   transport?: PlaybackTransport,
 ): number {
   const [time, setTime] = useState(0);

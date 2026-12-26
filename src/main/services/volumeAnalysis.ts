@@ -7,7 +7,8 @@ import { readJson, writeJson } from "./jsonStore";
 import { isMediaFile } from "./library/mediaUtils";
 import { canServe } from "./mediaAccess";
 import { readAudioAnalysisInfo } from "./metadataService";
-import { fileRevision } from "./mp3Lyrics";
+import { fileRevision } from "./tagWrites";
+
 import type { TrackReplayGain } from "../../utils/replayGain";
 import {
   ANALYSIS_SAMPLE_RATE,

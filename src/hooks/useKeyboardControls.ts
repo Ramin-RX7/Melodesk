@@ -17,6 +17,7 @@ type Params = {
   seekForward: () => void;
   seekBackward: () => void;
   goBack?: () => void;
+  toggleVideoFullscreen?: () => void;
   focusSearch?: () => void;
   keybindings?: Keybindings;
 };
@@ -57,17 +58,33 @@ export function useKeyboardControls(params: Params) {
         { id: "previousTrack", run: () => p.handlePrevious() },
         { id: "seekForward", run: () => p.seekForward() },
         { id: "seekBackward", run: () => p.seekBackward() },
+        {
+          id: "toggleVideoFullscreen",
+          run: () => {
+            if (!event.repeat) p.toggleVideoFullscreen?.();
+          },
+        },
         { id: "goBack", run: () => p.goBack?.() },
       ];
 
       for (const action of actions) {
+        if (action.id === "toggleVideoFullscreen" && !p.toggleVideoFullscreen) continue;
         const bindings = [...(kb[action.id] ?? []), ...(BUILTIN_KEYBINDINGS[action.id] ?? [])];
         const hit = bindings.find((b) => matchesKeybinding(event, b));
         if (!hit) continue;
 
         // While typing, only fire shortcuts that need a modifier (e.g.
         // Ctrl+F) so plain keys don't hijack text entry.
-        if (isTyping && !hasModifier(hit)) return;
+        if (
+          isTyping &&
+          !hasModifier(hit) &&
+          !(
+            action.id === "toggleVideoFullscreen" &&
+            target instanceof HTMLInputElement &&
+            target.type === "range"
+          )
+        )
+          return;
 
         event.preventDefault();
         action.run();

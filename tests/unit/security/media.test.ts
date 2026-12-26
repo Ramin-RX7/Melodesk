@@ -96,6 +96,7 @@ describe("media protocol", () => {
     const { getMimeType } = await import("../../../src/main/protocols/mediaProtocol");
     expect(getMimeType("a.MP3")).toBe("audio/mpeg");
     expect(getMimeType("a.flac")).toBe("audio/flac");
+    expect(getMimeType("a.MP4")).toBe("video/mp4");
     expect(getMimeType("a.m4a")).toBe("audio/mp4");
     expect(getMimeType("a.ogg")).toBe("audio/ogg");
     expect(getMimeType("a.wav")).toBe("audio/wav");

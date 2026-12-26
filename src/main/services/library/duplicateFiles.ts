@@ -4,7 +4,8 @@ import path from "path";
 import type { DuplicateFile, DuplicateProgress } from "../../../types/libraryHealth";
 import { getCacheList } from "../cacheService";
 import { getConfig } from "../configService";
-import { fileRevision } from "../mp3Lyrics";
+import { fileRevision } from "../tagWrites";
+
 import { isSameOrInside, isSamePath, outermostFolders } from "./libraryPaths";
 
 type Candidate = DuplicateFile & { realPath: string; revision: string };

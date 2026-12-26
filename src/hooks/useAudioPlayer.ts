@@ -6,12 +6,12 @@ import { PlaybackTransport } from "./playbackTransport";
 const SEEK_AMOUNT = 5;
 
 export function useAudioPlayer(config: UserConfig | null, setConfig: (config: UserConfig) => void) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const primaryAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useRef<HTMLMediaElement | null>(null);
+  const primaryAudioRef = useRef<HTMLMediaElement | null>(null);
   const [transport] = useState(() => new PlaybackTransport(audioRef));
   const playRequest = useRef(0);
   const bindAudio = useCallback(
-    (element: HTMLAudioElement | null) => {
+    (element: HTMLMediaElement | null) => {
       primaryAudioRef.current = element;
       if (element) transport.bind(element);
       else {

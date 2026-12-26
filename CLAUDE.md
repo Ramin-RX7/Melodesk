@@ -12,7 +12,7 @@ The single source of truth for working in this repository: rules, terminology, a
 
 Long-term goal: **pages driven by user config**. Today, pages are hard-wired in `App.tsx`, so write components that don't depend on a fixed route (see §2 → UI).
 
-Scope today is **audio only** (`.mp3 .wav .ogg .m4a .flac`). Video playback is not implemented.
+Supported media includes MP3, WAV, OGG, M4A, FLAC and MP4 with audio. Playback uses Electron codecs. Video mirrors share one active transport slot.
 
 | Layer | Tech                                                                                                                        |
 | ----- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -331,7 +331,7 @@ Write messages for users: say what happened and what the app is doing about it.
 
 - `useEqualizer` builds the Web Audio graph **once per element**: source → 10 peaking biquads → destination. A WeakMap guards it because `createMediaElementSource` throws if called twice. When the EQ is disabled, every band ramps to 0 dB; the graph is never torn down.
 - `usePlayTracker` counts only time actually _listened_ (seeks don't count) and calls `recordPlay(hash)` once `playCountThresholdPercent` is reached.
-- `useKeyboardControls` maps `config.keybindings` plus the built-in media keys to actions. Unmodified keys are ignored while the user is typing in an input. Mouse button 3 triggers "back".
+- `useKeyboardControls` maps `config.keybindings` plus the built-in media keys to actions. Unmodified keys are ignored while the user is typing in an input. Video fullscreen toggles with F by default or a double-click on the active video. Mouse button 3 triggers "back".
 
 ### Questions to the user (dialogs)
 
@@ -340,7 +340,7 @@ Write messages for users: say what happened and what the app is doing about it.
 - **From the main process:** `await askUser(event.sender, options)` (`main/services/confirmService.ts`). It has the same shape as Electron's `showMessageBox`: `buttons`, `defaultId`, `cancelId`, plus optional `detail` and `dangerId`. It sends `confirm-request`; the answer comes back on `confirm-response`. If the page reloads or closes, the answer is `cancelId`.
 - **From the renderer:** `const answer = await confirm(options)`, passed down as a `confirm` prop (PlaylistView, SettingsView), resolving to the chosen button's index.
 - Enter picks `defaultId` (also the focused button), Esc or a click outside picks `cancelId`, and while the dialog is open no app shortcut fires behind it.
-- Plain information ("only MP3 files can be edited") is a toast, not a dialog.
+- Plain information ("only MP3 and MP4 files can be edited") is a toast, not a dialog.
 - OS **file pickers** (`dialog.showOpenDialog`) stay native. They open where the user was last time (`lastPickedFolder` / `lastPickedImage` in the session).
 
 ### Security
@@ -352,9 +352,9 @@ The window only shows MeloDesk's own pages, but songs and covers come from the u
 - **Content-Security-Policy** in `renderer/index.html`: only the app's own scripts, no remote resources (`media://` is exempt through `bypassCSP`). Inline styles are allowed because the UI uses them.
 - **No navigation, popups, webviews or permissions** (`security.ts`: `will-navigate`, `setWindowOpenHandler`, `setPermissionRequestHandler`).
 - **`open-external-url` opens `http(s)` links only**; other schemes can start programs.
-- **`write-metadata` writes only to MP3 files in the library cache.**
-- **Bulk tag IPC** resolves cached MP3s under configured library roots and checks each file revision again before writing.
-- **Lyrics IPC** checks that the MP3 is in the library cache and still resolves under a configured library root. Only the main process contacts LRCLIB, on demand, using song tags for matching.
+- **`write-metadata` writes to MP3 and MP4 files in the library cache.**
+- **Bulk tag IPC** resolves cached editable tracks under configured library roots and checks each file revision again before writing.
+- **Lyrics IPC** checks that the track is in the library cache and still resolves under a configured library root. Only the main process contacts LRCLIB, on demand, using song tags for matching.
 - **Ids and paths from the page are never trusted as file names:** playlist ids must match `[\w-]+` (`isPlaylistId` in `playlistHandlers.ts`), and `get-directory-tree` only lists folders inside the library folders. Any new handler that turns page input into a file path needs the same kind of check, and a test with `../` input.
 
 ### Routing & navigation (renderer)
@@ -573,7 +573,8 @@ src/
 │       │   └── QueueHeader.tsx      # Queue stats (count, total duration), "Custom order" label, controls
 │       │
 │       ├── PlaylistView.tsx         # Playlist page — create, view, edit, add/remove songs, drag-reorder, sort
-│       ├── SongDetailsView.tsx      # Full-screen detail — metadata, editable tags (MP3), album art, lyrics, add-to-playlist
+│       ├── VideoArtwork.tsx            # Active video mirrors and fullscreen controls
+│       ├── SongDetailsView.tsx      # Full-screen detail — metadata, editable tags (MP3 and MP4), album art, lyrics, add-to-playlist
 │       ├── CoverArtDialog.tsx       # Song and album cover preview, per-track selection and save results
 │       ├── BulkTagDialog.tsx        # Selected-song tag edits, per-file change preview and save results
 │       ├── BulkTagDialog.module.css
@@ -628,8 +629,9 @@ src/
         ├── jsonStore.ts             # readJson/writeJson: atomic writes, .bak backups, .corrupt + restore
         ├── cacheService.ts          # userData/library_cache.json — location-keyed FileItem map, kept in memory
         ├── metadataService.ts       # Tag extraction helpers (artists splitting, extractMetadata); saves album art
-        ├── bulkTags.ts              # Revision-checked bulk MP3 edits and one post-batch library update
+        ├── bulkTags.ts              # Revision-checked bulk MP3 and MP4 edits and one post-batch library update
         ├── lyricsProvider.ts        # LRCLIB lookup, match confidence and shared cooldown
+        ├── mp4Boxes.ts / mp4Tags.ts / tagWrites.ts    # Stream inspection and revision-checked MP4 atom edits
         ├── mp3Lyrics.ts             # Preserves other frames and audio while updating ID3 lyrics
         ├── mp3Cover.ts              # Uses the staged ID3 writer to replace embedded front covers
         ├── albumCovers.ts           # Stores album display overrides in userData/album_covers.json
@@ -646,7 +648,7 @@ src/
             │                        #   playlists + session follow them
             ├── libraryPaths.ts      # isSamePath / isSameOrInside (segment-aware, case-insensitive on Windows),
             │                        #   outermostFolders() — library folders never overlap
-            ├── findLibraryMp3.ts    # Resolves cached MP3 paths against the configured library roots
+            ├── findEditableTrack.ts    # Resolves cached editable paths against the configured library roots
             └── mediaUtils.ts        # isMediaFile() — supported extensions
 ```
 
@@ -664,7 +666,7 @@ Paths are relative to `src/`.
 | **Equalizer**                                         | `hooks/useEqualizer.ts`, `utils/equalizer.ts` (bands, presets)                                 | `SettingsView.tsx` "Equalizer" section, `UserConfig.equalizer*`                                                                             |
 | **Keyboard shortcuts**                                | `utils/keybindings.ts` (action ids, defaults, labels)                                          | `hooks/useKeyboardControls.ts` (action → handler map), `App.tsx` (passes handlers), `SettingsView.tsx` "Keyboard Shortcuts"                 |
 | **Play counts / stats / Home page**                   | `components/HomeView/HomeView.tsx`                                                             | `hooks/usePlayTracker.ts`, `main/services/trackerService.ts`, `ipc/trackerHandlers.ts`                                                      |
-| **Library scanning, supported formats, watcher**      | `main/services/library/*`                                                                      | `mediaUtils.ts` (extensions), `protocols/mediaProtocol.ts` (MIME types; add new formats in **both**)                                        |
+| **Library scanning, supported formats, watcher**      | `main/services/library/*`                                                                      | `utils/mediaFormats.ts` (extensions, MIME types and edit capabilities)                                                                      |
 | **Library scan progress / cancellation**              | `main/services/library/libraryUpdater.ts`, `libraryScanner.ts`                                 | `hooks/useLibraryScanStatus.ts`, `components/TitleBar/ScanIndicator.tsx`, `LibraryScanStatus` in `types.d.ts`                               |
 | **Moved / renamed files, song ids**                   | `main/services/library/songMoves.ts`                                                           | `removedSongsService.ts`, `cacheService.saveCache`, `App.tsx` `allTracks` effect, `usePlaybackController.relocateCurrent`                   |
 | **Cover art files, art cache size**                   | `main/services/artCacheService.ts`                                                             | `metadataService.saveArt`, `ipc/artistHandlers.ts` (`select-artist-image`, `update-artist-info`)                                            |
@@ -679,7 +681,7 @@ Paths are relative to `src/`.
 | **Artist bio / picture**                              | `ipc/artistHandlers.ts`                                                                        | `GroupedView.tsx` (artist header)                                                                                                           |
 | **Artist splitting** ("A feat. B", "A & B")           | `main/services/metadataService.ts` (`splitArtists`, `getArtists`)                              | `utils/metadata.ts` (`formatArtists`)                                                                                                       |
 | **Playlists**                                         | `components/PlaylistView.tsx` (one large file: list, detail, editing, drag-reorder, sort)      | `ipc/playlistHandlers.ts`                                                                                                                   |
-| **Song details, tag editing, lyrics, cover art**      | `components/SongDetailsView.tsx`                                                               | `ipc/metadataHandlers.ts` (`get-metadata`, `write-metadata` via node-id3, **MP3/ID3 only**), `metadataService.ts`                           |
+| **Song details, tag editing, lyrics, cover art**      | `components/SongDetailsView.tsx`                                                               | `ipc/metadataHandlers.ts` (`get-metadata`, `write-metadata` via node-id3, **ID3 and MP4**), `metadataService.ts`                            |
 | **Global search**                                     | `components/GlobalSearch/GlobalSearch.tsx` (rendered inside Navbar)                            | `App.tsx` `handleGlobalSearchNavigate`, `config.searchResultsPerCategory`                                                                   |
 | **Navbar / tabs / back button**                       | `Navbar/Navbar.tsx`, `Navbar/navConfig.ts`, `Navbar/types.ts`                                  | `App.tsx` `handleTabChange`, `pushNav`, `handleGoBack`                                                                                      |
 | **Right-click menus**                                 | `main/ipc/menuHandlers.ts`                                                                     | `types.d.ts` action unions, `App.tsx` `showContextMenu` / `showGroupContextMenu`                                                            |
@@ -765,11 +767,11 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - **Smart playlists** store versioned rules, an ordered song-ID snapshot, and the last refresh in the existing playlist files. Only regular playlists are add-song destinations and Library Health cleanup targets. `utils/smartPlaylistRules.ts` defines fields and validation, `services/smartPlaylists.ts` evaluates them, and `SmartPlaylistEditor.tsx` builds and previews rules.
 - `get-smart-playlist-choices`, `preview-smart-playlist`, `save-smart-playlist`, `refresh-smart-playlist`, and `copy-smart-playlist` run through the playlist handlers. `autoUpdateSmartPlaylists` defaults to true. `smartPlaylistEvents.ts` connects refresh notifications, including `smart-playlist-history-changed` for the editor preview. `library_dates.json` tracks first discovery by song ID through `services/library/libraryDates.ts`; existing tracks begin with an unknown date.
 - **Bulk song actions** use `hooks/useSongSelection.ts` to select within each displayed list. The `showSongSelectMenu` setting controls the mouse-only entry point. `show-bulk-song-menu` returns the chosen action. `set-favorites` saves one membership update, and `remove-playlist-entries` validates the saved order before removing selected occurrences.
-- **Bulk tag editing** previews each selected file once. `types/bulkTags.ts` defines the IPC data and `utils/bulkTags.ts` calculates per-file replacements, fills and clears for both preview and save. Writes share the MP3 tag lock with lyrics and artwork and preserve unrelated frames.
+- **Bulk tag editing** previews each selected file once. `types/bulkTags.ts` defines the IPC data and `utils/bulkTags.ts` calculates per-file replacements, fills and clears for both preview and save. Writes share the tag lock with lyrics and artwork and preserve unrelated frames.
 - **Library Health** is a Library subpage with artwork, tag, duplicate, and unavailable-playlist review. Renderer views and issue derivation live in `components/LibraryHealth/`; `useDuplicateScan.ts` and `usePlaylistHealth.ts` connect them to IPC via `types/libraryHealth.ts`.
 - `libraryHealthHandlers.ts` owns `scan-duplicate-files`, `cancel-duplicate-scan`, and `duplicate-scan-progress`. `services/library/duplicateFiles.ts` reads only indexed files resolving under configured library roots and verifies exact matches on demand.
 - `get-unavailable-playlist-entries` and `remove-unavailable-playlist-entries` reuse playlist storage and Undo. Removal rechecks the saved order and current availability, and entries on inaccessible configured library roots stay in the playlist.
-- **Artwork editing:** checked MP3s get embedded front covers and refresh through a library scan. Album display overrides and custom artist pictures have their own settings and stay referenced during art cache cleanup. After a successful display cover update or reset, broadcast `artwork-changed`.
+- **Artwork editing:** checked MP3 and MP4 files get embedded front covers and refresh through a library scan. Album display overrides and custom artist pictures have their own settings and stay referenced during art cache cleanup. After a successful display cover update or reset, broadcast `artwork-changed`.
 - **Playback transitions:** `gaplessPlayback`, `crossfadeSeconds` and `pauseFadeMs` are normalized by `utils/playbackSettings.ts`. Zero disables either duration setting. Gapless and Crossfade are exclusive. `utils/gaplessAudio.ts` verifies sample lengths for PCM WAV, FLAC and tagged MP3 before scheduling a gapless boundary.
 - **Normalize Volume:** `normalizeVolume` is off by default. `utils/replayGain.ts` reads track gain and peak tags and calculates a clipping-limited gain. For untagged songs, `useTrackVolumeAnalysis.ts` schedules a Chromium decode and sends PCM to `volumeAnalysis.worker.ts` for the 48 kHz BS.1770 meter in `trackLoudness.ts`. Manual plays can wait up to ten seconds. Automatic transitions use available measurements without waiting. `prepare-volume-analysis` and `store-volume-analysis` validate local files and revisions. Playback uses independent normalization gains for media streams and decoded tracks.
 - **Artists:** use `artistsOf(song)` from `utils/metadata.ts` (never `metadata.artists` directly) for grouping and navigation. Songs without an artist tag belong to `UNKNOWN_ARTIST`, a special group listed last, without bio or picture editing. Album links are only offered for songs that have an album.
@@ -779,10 +781,10 @@ Add a service in `main/services/` that reads and writes a JSON file under `app.g
 - **Files dropped onto the window:** get their path with `window.api.getPathForFile(file)` (`webUtils` in the preload). `File.path` no longer exists since Electron 32.
 - **Upgrading Electron:** `package.json` → `allowScripts` lists the exact versions whose install script may run (`"electron@44.9.3": true`). Update that entry together with the version, or npm skips the download and `node_modules/electron/dist` stays empty. Read Electron's breaking-changes page for every version you skip.
 - `media://` paths: convert backslashes to `/`, then `encodeURIComponent`. The protocol strips a leading `/` before a drive letter on Windows.
-- `write-metadata` uses node-id3, so tag writing works for **MP3 only**; other formats fail and return `false`. `SongDetailsView` disables editing for non-MP3 files.
+- The shared registry in `utils/mediaFormats.ts` supplies extensions, MIME and tag capabilities. MP3 writes use ID3. MP4 edits use staged iTunes metadata and a com.melodesk SYNCEDLYRICS freeform field. Fragmented files are read-only.
 - Keep path handling cross-platform: use `path.join`, and normalize separators before hashing or comparing paths (see §5).
 - Errors: main-process code logs with `console.error` and returns a safe fallback (`null`, `[]`, `false`). It doesn't throw across IPC.
-- **Synced lyrics** use millisecond-based ID3 `SYLT`, alongside normal lyrics in `USLT`. `src/utils/syncedLyrics.ts` parses LRC and validates timed lines. LRC is an import format. The main process embeds synced lyrics in library MP3s, and the Lyrics dialog reads timings on demand.
+- **Synced lyrics** use millisecond-based ID3 `SYLT`, alongside normal lyrics in `USLT`. `src/utils/syncedLyrics.ts` parses LRC and validates timed lines. LRC is an import format. The main process embeds synced lyrics in library MP3 and MP4 files, and the Lyrics dialog reads timings on demand.
 - Backlog ideas live in `.todo`.
 
 ---

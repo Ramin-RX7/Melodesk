@@ -45,12 +45,12 @@ const startEditing = async (user: ReturnType<typeof userEvent.setup>) =>
 const editing = () => screen.queryByRole("heading", { name: "Edit Metadata" });
 
 describe("editing tags", () => {
-  it("only MP3 files can be edited; others get a message instead", async () => {
+  it("only MP3 and MP4 files can be edited; others get a message instead", async () => {
     const { user, notify } = renderDetails(flac);
     await startEditing(user);
     expect(notify).toHaveBeenCalledWith({
       level: "info",
-      message: "Editing tags is only supported for MP3 files for now.",
+      message: "Editing tags is only supported for MP3 and MP4 files for now.",
     });
     expect(editing()).toBeNull();
   });

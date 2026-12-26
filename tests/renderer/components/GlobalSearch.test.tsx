@@ -17,16 +17,11 @@ const library: FileItem[] = [
   song({ title: "Yellow", artists: ["Coldplay"], album: "Parachutes" }),
 ];
 
-const renderSearch = (config: Partial<UserConfig> = {}) => {
+const renderSearch = (config: Partial<UserConfig> = {}, tracks = library) => {
   const handlers = { onPlaySong: vi.fn(), onNavigate: vi.fn() };
   const user = userEvent.setup();
   render(
-    <GlobalSearch
-      allTracks={library}
-      config={makeConfig(config)}
-      themeColor="#000"
-      {...handlers}
-    />,
+    <GlobalSearch allTracks={tracks} config={makeConfig(config)} themeColor="#000" {...handlers} />,
   );
   const input = screen.getByPlaceholderText("Search library...");
   return { user, input, ...handlers };
@@ -85,4 +80,19 @@ describe("GlobalSearch", () => {
     await user.click(section("Albums").getByRole("button", { name: "Show more" }));
     expect(onNavigate).toHaveBeenLastCalledWith({ tab: "albums", query: "i" });
   });
+});
+
+it("finds tagged music videos by filename and queues only matching videos", async () => {
+  const video = song({ title: "Official Clip", path: "C:/Music/Stage-Cut.MP4", hasVideo: true });
+  const audio = song({ title: "Stage-Cut", path: "C:/Music/Soundtrack.mp4", hasVideo: false });
+  const { input, user, onPlaySong } = renderSearch({ doubleClickToPlay: false }, [video, audio]);
+  await user.type(input, "stage-cut");
+  expect(section("Songs").getByText("Stage-Cut")).toBeInTheDocument();
+  expect(section("Music Videos").getByRole("img", { name: "Music video" })).toBeInTheDocument();
+  expect(section("Songs").queryByRole("img", { name: "Music video" })).toBeNull();
+  await user.click(section("Music Videos").getByText("Official Clip"));
+  expect(onPlaySong).toHaveBeenCalledWith(video, [video]);
+  await user.type(input, "official clip");
+  expect(section("Music Videos").getByText("Official Clip")).toBeInTheDocument();
+  expect(screen.queryByText("Songs")).toBeNull();
 });

@@ -1,4 +1,5 @@
-﻿import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { tagFormat } from "../../utils/mediaFormats";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { IoSearch } from "react-icons/io5";
 import { colors } from "../theme/colors";
 import { parseLrc, type TimedLyric } from "../../utils/syncedLyrics";
@@ -19,8 +20,8 @@ type Props = {
 };
 
 const messages: Record<Exclude<LyricsFailure["status"], "cooldown">, string> = {
-  unsupported: "Lyrics can be saved to MP3 files in your library.",
-  "unsupported-tag": "This MP3â€™s tags canâ€™t be safely updated.",
+  unsupported: "Lyrics can be saved to MP3 and MP4 files in your library.",
+  "unsupported-tag": "This file uses a tag layout that cannot be safely updated.",
   changed: "This file changed on disk. Reload its lyrics before trying again.",
   "invalid-text": "Enter lyrics under 64 KB in plain text.",
   "invalid-lrc": "Use a UTF-8 LRC under 64 KB with valid line timestamps, such as [00:12.50].",
@@ -68,13 +69,13 @@ export function LyricsDialog({ track, onClose, onTrackUpdated, playback }: Props
   const editing = draft !== undefined;
   const hasDraft = editing || paste !== undefined || !!preview || !!candidates;
 
-  const isMp3 = track.name.toLowerCase().endsWith(".mp3");
+  const editable = !!tagFormat(track.path);
   useEffect(() => {
     let current = true;
     active.current = true;
     const previousFocus = document.activeElement;
     dialog.current?.focus();
-    if (isMp3) {
+    if (editable) {
       void window.api
         .getLyricsState(track.path)
         .catch((): LyricsState => ({ status: "read-failed" }))
@@ -92,7 +93,7 @@ export function LyricsDialog({ track, onClose, onTrackUpdated, playback }: Props
       active.current = false;
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-  }, [isMp3, track.path]);
+  }, [editable, track.path]);
 
   useEffect(() => {
     if (editing) editor.current?.focus();
@@ -291,7 +292,7 @@ export function LyricsDialog({ track, onClose, onTrackUpdated, playback }: Props
               marginBottom: "16px",
             }}
           >
-            {isMp3 && state?.status !== "unsupported" && (
+            {editable && state?.status !== "unsupported" && (
               <>
                 <button
                   type="button"
@@ -347,7 +348,7 @@ export function LyricsDialog({ track, onClose, onTrackUpdated, playback }: Props
             </button>
           </div>
         )}
-        {isMp3 && !state && !busy && <p role="status">Reading lyricsâ€¦</p>}
+        {editable && !state && !busy && <p role="status">Reading lyricsâ€¦</p>}
         {cooldown && seconds > 0 && (
           <p role="status">
             {cooldown.reason === "rate-limit"
@@ -528,7 +529,7 @@ export function LyricsDialog({ track, onClose, onTrackUpdated, playback }: Props
                 userSelect: "text",
               }}
             >
-              {isMp3 && !state
+              {editable && !state
                 ? ""
                 : lyrics ||
                   (hasSynced

@@ -1,6 +1,6 @@
 import { app, net, protocol, session } from "electron";
 import path from "path";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 
 import { isSameOrInside } from "./services/library/libraryPaths";
 
@@ -31,8 +31,12 @@ export const applySecurityPolicies = () => {
   });
 
   // No camera, microphone, notifications, geolocation… the app needs none of them.
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
-    callback(false),
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback) =>
+    callback(
+      permission === "fullscreen" &&
+        contents.getURL().split(/[?#]/)[0] ===
+          pathToFileURL(path.join(APP_FILES[0], "index.html")).href,
+    ),
   );
 
   app.on("web-contents-created", (_event, contents) => {

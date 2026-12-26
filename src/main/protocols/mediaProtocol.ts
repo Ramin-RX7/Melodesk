@@ -1,3 +1,4 @@
+import { mediaFormat } from "../../utils/mediaFormats";
 import { protocol } from "electron";
 import fs from "fs";
 import path from "path";
@@ -7,17 +8,9 @@ import { canServe } from "../services/mediaAccess";
 
 export const getMimeType = (filePath: string): string => {
   const ext = path.extname(filePath).toLowerCase();
+  const format = mediaFormat(filePath);
+  if (format) return format.mime;
   switch (ext) {
-    case ".mp3":
-      return "audio/mpeg";
-    case ".wav":
-      return "audio/wav";
-    case ".ogg":
-      return "audio/ogg";
-    case ".m4a":
-      return "audio/mp4";
-    case ".flac":
-      return "audio/flac";
     case ".jpg":
     case ".jpeg":
       return "image/jpeg";

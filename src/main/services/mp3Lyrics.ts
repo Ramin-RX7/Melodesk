@@ -1,5 +1,6 @@
+import { fileRevision, UnsupportedTag } from "./tagWrites";
 import { randomUUID } from "crypto";
-import { constants, type BigIntStats } from "fs";
+import { constants } from "fs";
 import fs from "fs/promises";
 import path from "path";
 import { importEsm } from "./esmImport";
@@ -13,23 +14,6 @@ type Id3 = {
   };
 };
 let id3: Id3 | undefined;
-const writes = new Map<string, Promise<unknown>>();
-
-export async function serializeTagWrite<T>(filePath: string, write: () => T | Promise<T>) {
-  const pending = (writes.get(filePath) ?? Promise.resolve()).then(write, write);
-  writes.set(filePath, pending);
-  try {
-    return await pending;
-  } finally {
-    if (writes.get(filePath) === pending) writes.delete(filePath);
-  }
-}
-
-export const fileRevision = (stats: BigIntStats) =>
-  [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(":");
-
-export class UnsupportedTag extends Error {}
-
 function readSyncsafe(bytes: Buffer) {
   let value = 0;
   for (const byte of bytes) {

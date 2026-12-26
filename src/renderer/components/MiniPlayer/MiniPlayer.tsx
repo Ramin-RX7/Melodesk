@@ -1,3 +1,4 @@
+import { VideoArtwork } from "../VideoArtwork";
 import React from "react";
 import {
   IoPlay,
@@ -145,6 +146,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
           <IoMusicalNote style={{ fontSize: "64px", color: colors.textIcon }} />
         </div>
       )}
+      <VideoArtwork path={currentTrack?.path} />
 
       {/* Restore button (top-right corner) */}
       <button
