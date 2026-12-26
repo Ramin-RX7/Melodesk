@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Lyrics now prefer synced matches in one view. Switch off Follow song to scroll freely during playback.
+
 - Pin playlists to Home and customize the visibility and order of Home sections.
 - Create smart playlists with nested rules, live previews, and automatic or manual refresh. Copy any saved result to a regular playlist.
 - Open Library Health from Library Folders to review missing artwork, empty tags, suspected or verified duplicate files, and unavailable playlist entries. Fix entries using the existing editors and undo playlist removals.

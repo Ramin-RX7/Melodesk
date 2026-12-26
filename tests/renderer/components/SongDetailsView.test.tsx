@@ -131,7 +131,7 @@ describe("embedded lyrics", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Fetch Lyrics" })).toBeEnabled());
   };
 
-  it("opens on Synced, follows playback, seeks on click, and keeps Normal selectable", async () => {
+  it("prefers synced lyrics and allows following to be switched off", async () => {
     const syncedLyrics = [
       { atMs: 2000, text: "First line" },
       { atMs: 4500, text: "Next line" },
@@ -142,7 +142,7 @@ describe("embedded lyrics", () => {
     const seek = vi.fn();
     const { user } = renderDetails(mp3, { transport, seek });
     await open(user);
-    expect(screen.getByRole("button", { name: "Synced" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("switch", { name: "Follow song" })).toBeChecked();
     const first = screen.getByRole("button", { name: "First line" });
     expect(first).not.toHaveAttribute("aria-current");
     act(() => {
@@ -152,11 +152,12 @@ describe("embedded lyrics", () => {
     expect(first).toHaveAttribute("aria-current", "true");
     await user.click(screen.getByRole("button", { name: "Next line" }));
     expect(seek).toHaveBeenCalledWith(4.5);
-    await user.click(screen.getByRole("button", { name: "Normal" }));
-    expect(screen.getByText(ready.lyrics)).toBeInTheDocument();
+    await user.click(screen.getByRole("switch", { name: "Follow song" }));
+    expect(screen.getByRole("switch")).not.toBeChecked();
+    expect(screen.queryByText(ready.lyrics)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Close lyrics" }));
     await open(user);
-    expect(screen.getByRole("button", { name: "Synced" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("switch", { name: "Follow song" })).toBeChecked();
   });
 
   it("validates pasted LRC, previews it, and asks before replacing synced lyrics", async () => {

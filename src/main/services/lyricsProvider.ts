@@ -137,6 +137,7 @@ export async function lookupLyrics(track: TrackSignature, filenameTitle: string)
   if (track.artist) params.set("artist_name", track.artist);
 
   let exact: LyricsCandidate | undefined;
+  let plainFallback: LyricsCandidate | undefined;
   let foundRecord = false;
   if (track.title && track.artist && hasDuration) {
     const signature = new URLSearchParams(params);
@@ -159,14 +160,18 @@ export async function lookupLyrics(track: TrackSignature, filenameTitle: string)
         equal(track.artist, exact.artist) &&
         (!track.album || !exact.album || equal(track.album, exact.album)) &&
         Math.abs((track.duration ?? duration) - exact.duration) <= 2
-      )
-        return { status: "match", candidate: exact };
+      ) {
+        if (exact.syncedLyrics) return { status: "match", candidate: exact };
+        plainFallback = exact;
+      }
     } else if (result.status !== "no-match") {
       return result;
     }
   }
 
   const result = await request("/api/search", params);
+  if (plainFallback && (result.status !== "ok" || !Array.isArray(result.value)))
+    return { status: "match", candidate: plainFallback };
   if (result.status !== "ok") {
     if (result.status === "no-match") {
       if (exact) return { status: "review", candidates: [exact] };
@@ -179,7 +184,8 @@ export async function lookupLyrics(track: TrackSignature, filenameTitle: string)
   if (exact) candidates.set(exact.id, exact);
   for (const record of result.value.slice(0, 20)) {
     const candidate = candidateOf(record);
-    if (candidate && !candidates.has(candidate.id)) candidates.set(candidate.id, candidate);
+    if (candidate && (!candidates.has(candidate.id) || candidate.syncedLyrics))
+      candidates.set(candidate.id, candidate);
   }
   const agreement = (candidate: LyricsCandidate) =>
     Number(equal(trackName, candidate.title)) +
@@ -187,14 +193,16 @@ export async function lookupLyrics(track: TrackSignature, filenameTitle: string)
     Number(!!track.album && equal(track.album, candidate.album));
   const difference = (candidate: LyricsCandidate) =>
     hasDuration ? Math.abs((track.duration ?? duration) - candidate.duration) : 0;
+  if (plainFallback && ![...candidates.values()].some((c) => c.syncedLyrics))
+    return { status: "match", candidate: plainFallback };
   if (candidates.size) {
     return {
       status: "review",
       candidates: [...candidates.values()].sort(
         (a, b) =>
+          Number(!!b.syncedLyrics) - Number(!!a.syncedLyrics) ||
           agreement(b) - agreement(a) ||
-          difference(a) - difference(b) ||
-          Number(!!b.syncedLyrics) - Number(!!a.syncedLyrics),
+          difference(a) - difference(b),
       ),
     };
   }

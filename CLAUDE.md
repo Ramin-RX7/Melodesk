@@ -580,7 +580,7 @@ src/
 │       ├── ArtistPictureDialog.tsx  # Previews, replaces and resets artist photos
 │       ├── ArtworkDialog.tsx        # Shared modal shell for artwork and bulk tag editors
 │       ├── PlaylistNameDialog.tsx   # Shared name form for creating a playlist or saving the queue
-│       ├── LyricsDialog.tsx         # Normal and synced lyrics, LRC import, LRCLIB and plain lyrics editing
+│       ├── LyricsDialog.tsx         # Unified synced-first lyrics with optional auto-scroll, LRC import, LRCLIB and plain lyrics editing
 │       ├── TimedLyrics.tsx          # Timed lines, playback highlighting and click-to-seek
 │       └── SettingsView.tsx         # Settings page — sections: Appearance, Playback, Equalizer, Startup, Home,
 │                                    #   Library & Browsing, Keyboard Shortcuts, Library Folders

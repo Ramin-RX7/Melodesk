@@ -9,8 +9,10 @@ export type LyricsPlayback = { transport: PlaybackTransport; seek: (time: number
 export function TimedLyrics({
   lines,
   playback,
+  follow = true,
 }: {
   lines: TimedLyric[];
+  follow?: boolean;
   playback?: LyricsPlayback;
 }) {
   const time = useAudioTime(undefined, playback?.transport);
@@ -19,8 +21,8 @@ export function TimedLyrics({
   const firstActive = lines.findIndex(({ atMs, text }) => atMs === active && !!text);
 
   useEffect(() => {
-    if (active !== undefined) activeRow.current?.scrollIntoView?.({ block: "nearest" });
-  }, [active, lines]);
+    if (follow && active !== undefined) activeRow.current?.scrollIntoView?.({ block: "nearest" });
+  }, [active, lines, follow]);
 
   return (
     <ol

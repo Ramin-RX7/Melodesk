@@ -184,6 +184,16 @@ it("rejects malformed or untimed LRC and unvalidated timestamps without writing"
   expect(await fs.readFile(file)).toEqual(original);
 });
 
+it("offers synced alternatives before accepting an exact plain match", async () => {
+  electron.net.fetch
+    .mockResolvedValueOnce(Response.json(record))
+    .mockResolvedValueOnce(Response.json([{ ...record, id: 98765, syncedLyrics: lrc }]));
+  expect(await fetchLyrics()).toMatchObject({
+    status: "review",
+    candidates: [{ syncedLyrics: timed }, { text: lyrics }],
+  });
+});
+
 it("saves a strong match, reads it back and offers review for an existing tag", async () => {
   const original = await fs.readFile(file);
   electron.net.fetch.mockImplementation(async () => Response.json(record));
